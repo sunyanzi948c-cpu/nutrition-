@@ -204,7 +204,7 @@ class LabRedactorEngine {
   }
 
   /**
-   * 掃描 PDF 文字層並自動計算敏感個資遮蔽框
+   * 掃描 PDF 文字層並自動計算敏感個資遮蔽框（支援「姓 名」含空白或拆字排版）
    */
   async detectPiiBoxes(page, viewport) {
     const textContent = await page.getTextContent();
@@ -222,6 +222,7 @@ class LabRedactorEngine {
         const width = Math.max((it.width || 0) * viewport.scale, fontHeight);
         return {
           str: it.str.trim(),
+          cleanStr: it.str.replace(/[\s\u3000]+/g, ''), // 移除半形與全形空白供比對
           x: tx[4],
           y: tx[5] - fontHeight * 0.88,
           w: width,
@@ -233,25 +234,76 @@ class LabRedactorEngine {
     const detectedBoxes = [];
     const maskedIndices = new Set();
 
-    const isSafeText = (str) => this.SAFE_KEYWORDS.some(kw => str.includes(kw));
-    const isPiiKeyword = (str) => this.PII_KEYWORDS.some(kw => str.includes(kw));
-    const isPiiPattern = (str) => this.PII_PATTERNS.some(reg => reg.test(str));
+    const isSafeText = (cleanStr) => this.SAFE_KEYWORDS.some(kw => cleanStr.includes(kw));
+    const isPiiKeyword = (cleanStr) => this.PII_KEYWORDS.some(kw => cleanStr.includes(kw));
+    const isPiiPattern = (cleanStr) => this.PII_PATTERNS.some(reg => reg.test(cleanStr));
+
+    // 輔助函式：尋找同一列右側緊鄰的文字區塊並加入遮罩
+    const maskRightAdjacent = (anchorItem, anchorIdx) => {
+      let foundAdjacent = false;
+      for (let j = 0; j < items.length; j++) {
+        if (j === anchorIdx) continue;
+        const candidate = items[j];
+        const sameRow = Math.abs(candidate.y - anchorItem.y) <= anchorItem.fontHeight * 0.85;
+        const dx = candidate.x - (anchorItem.x + anchorItem.w);
+        if (sameRow && dx >= -10 && dx <= 160 * (this.RENDER_SCALE / 2)) {
+          if (!isSafeText(candidate.cleanStr) && !isPiiKeyword(candidate.cleanStr)) {
+            maskedIndices.add(j);
+            foundAdjacent = true;
+            break;
+          }
+        }
+      }
+      if (!foundAdjacent) {
+        detectedBoxes.push({
+          x: anchorItem.x + anchorItem.w + 2,
+          y: anchorItem.y - 2,
+          w: 140,
+          h: anchorItem.h + 4,
+          auto: true
+        });
+      }
+    };
 
     items.forEach((item, idx) => {
-      if (isSafeText(item.str) && !isPiiKeyword(item.str)) return;
+      if (isSafeText(item.cleanStr) && !isPiiKeyword(item.cleanStr)) return;
 
       // 情況 A：直接符合身分證字號或手機格式
-      if (isPiiPattern(item.str)) {
+      if (isPiiPattern(item.cleanStr)) {
         maskedIndices.add(idx);
         return;
       }
 
-      // 情況 B：符合敏感標籤（如「姓名：王大明」或獨立的「姓名：」）
-      if (isPiiKeyword(item.str)) {
-        // 檢查是否冒號後已經包含數值（例如「姓名：王大明」）
+      // 情況 B：處理 PDF 將「姓」與「名」拆成兩個獨立文字區塊的排版
+      if (item.cleanStr === '姓') {
+        const nextItem = items[idx + 1];
+        if (
+          nextItem &&
+          Math.abs(nextItem.y - item.y) <= item.fontHeight * 0.85 &&
+          nextItem.cleanStr.startsWith('名')
+        ) {
+          const colonMatch = nextItem.str.match(/[:：]\s*(.+)$/);
+          if (colonMatch && colonMatch[1].trim().length > 0) {
+            const labelPart = nextItem.str.split(/[:：]/)[0] + '：';
+            const ratio = Math.min(labelPart.length / nextItem.str.length, 0.55);
+            detectedBoxes.push({
+              x: nextItem.x + nextItem.w * ratio - 4,
+              y: nextItem.y - 2,
+              w: nextItem.w * (1 - ratio) + 12,
+              h: nextItem.h + 4,
+              auto: true
+            });
+          } else {
+            maskRightAdjacent(nextItem, idx + 1);
+          }
+          return;
+        }
+      }
+
+      // 情況 C：符合敏感標籤（已忽略中間空白，例如「姓 名：OOO」或「病歷號：」）
+      if (isPiiKeyword(item.cleanStr)) {
         const colonMatch = item.str.match(/[:：]\s*(.+)$/);
         if (colonMatch && colonMatch[1].trim().length > 0) {
-          // 僅遮蔽冒號右側估計範圍，或涵蓋整個數值區
           const labelPart = item.str.split(/[:：]/)[0] + '：';
           const ratio = Math.min(labelPart.length / item.str.length, 0.55);
           detectedBoxes.push({
@@ -262,31 +314,7 @@ class LabRedactorEngine {
             auto: true
           });
         } else {
-          // 標籤與數值分離時，尋找同一水平列右側緊鄰的文字區塊
-          let foundAdjacent = false;
-          for (let j = 0; j < items.length; j++) {
-            if (j === idx) continue;
-            const candidate = items[j];
-            const sameRow = Math.abs(candidate.y - item.y) <= item.fontHeight * 0.85;
-            const dx = candidate.x - (item.x + item.w);
-            if (sameRow && dx >= -10 && dx <= 160 * (this.RENDER_SCALE / 2)) {
-              if (!isSafeText(candidate.str) && !isPiiKeyword(candidate.str)) {
-                maskedIndices.add(j);
-                foundAdjacent = true;
-                break;
-              }
-            }
-          }
-          // 若找不到獨立右側區塊，保守遮蔽標籤右側延伸區
-          if (!foundAdjacent) {
-            detectedBoxes.push({
-              x: item.x + item.w + 2,
-              y: item.y - 2,
-              w: 140,
-              h: item.h + 4,
-              auto: true
-            });
-          }
+          maskRightAdjacent(item, idx);
         }
       }
     });
