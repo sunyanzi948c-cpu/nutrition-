@@ -21,6 +21,13 @@
     <!-- 載入 Chart.js (CDN) 用於跨時間點樞鈕趨勢圖 -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    </script>
+    <script src="./redactor.js"></script>
+
     <!-- Tailwind 自訂字體設定 -->
     <script>
       tailwind.config = {
@@ -241,6 +248,215 @@
         .markdown-body tr {
           page-break-inside: avoid;
         }
+      }
+
+      .redactor-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: rgba(2, 6, 23, 0.82);
+        backdrop-filter: blur(4px);
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+
+      .redactor-overlay.is-open {
+        display: flex;
+      }
+
+      .redactor-dialog {
+        width: min(1040px, 100%);
+        max-height: 92vh;
+        background: #0f172a;
+        color: #e2e8f0;
+        border: 1px solid #334155;
+        border-radius: 12px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+      }
+
+      .redactor-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        padding: 16px 20px;
+        border-bottom: 1px solid #1e293b;
+        background: #111c33;
+      }
+
+      .redactor-header h3 {
+        margin: 0;
+        font-size: 1.1rem;
+        color: #f8fafc;
+      }
+
+      .redactor-subtitle {
+        margin: 4px 0 0;
+        font-size: 0.82rem;
+        color: #94a3b8;
+      }
+
+      .redactor-icon-btn {
+        background: transparent;
+        border: none;
+        color: #94a3b8;
+        font-size: 1.2rem;
+        cursor: pointer;
+        padding: 4px 8px;
+        border-radius: 6px;
+      }
+
+      .redactor-icon-btn:hover {
+        background: #1e293b;
+        color: #f8fafc;
+      }
+
+      .redactor-status {
+        padding: 10px 20px;
+        font-size: 0.86rem;
+        border-bottom: 1px solid #1e293b;
+      }
+
+      .redactor-status--info {
+        background: #172554;
+        color: #bfdbfe;
+      }
+
+      .redactor-status--success {
+        background: #064e3b;
+        color: #a7f3d0;
+      }
+
+      .redactor-status--warn {
+        background: #451a03;
+        color: #fde68a;
+      }
+
+      .redactor-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 20px;
+        background: #0b1220;
+        border-bottom: 1px solid #1e293b;
+      }
+
+      .redactor-tool-group,
+      .redactor-page-nav {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .redactor-page-label {
+        font-size: 0.85rem;
+        color: #cbd5e1;
+        min-width: 82px;
+        text-align: center;
+      }
+
+      .redactor-check-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.85rem;
+        color: #e2e8f0;
+        margin-left: 6px;
+        cursor: pointer;
+      }
+
+      .redactor-canvas-wrap {
+        flex: 1;
+        overflow: auto;
+        background: #020617;
+        padding: 16px;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+      }
+
+      #redactorCanvas {
+        max-width: 100%;
+        height: auto;
+        background: #ffffff;
+        cursor: crosshair;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+        touch-action: none;
+      }
+
+      .redactor-footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 20px;
+        border-top: 1px solid #1e293b;
+        background: #111c33;
+      }
+
+      .redactor-hint {
+        font-size: 0.82rem;
+        color: #94a3b8;
+      }
+
+      .redactor-footer-actions {
+        display: flex;
+        gap: 10px;
+      }
+
+      .redactor-btn {
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-size: 0.85rem;
+        font-weight: 500;
+        cursor: pointer;
+        border: 1px solid transparent;
+        transition:
+          background 0.15s ease,
+          opacity 0.15s ease;
+      }
+
+      .redactor-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .redactor-btn--ghost {
+        background: #1e293b;
+        color: #e2e8f0;
+        border-color: #334155;
+      }
+
+      .redactor-btn--ghost:hover:not(:disabled) {
+        background: #334155;
+      }
+
+      .redactor-btn--danger {
+        background: #450a0a;
+        color: #fecaca;
+        border-color: #7f1d1d;
+      }
+
+      .redactor-btn--danger:hover:not(:disabled) {
+        background: #7f1d1d;
+      }
+
+      .redactor-btn--primary {
+        background: #10b981;
+        color: #022c22;
+        font-weight: 600;
+      }
+
+      .redactor-btn--primary:hover:not(:disabled) {
+        background: #34d399;
       }
     </style>
   </head>
@@ -1343,6 +1559,110 @@
       </main>
     </section>
 
+    <!-- 本機去識別化預覽彈窗 -->
+    <div
+      id="redactorModal"
+      class="redactor-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="redactorTitle">
+      <div class="redactor-dialog">
+        <header class="redactor-header">
+          <div>
+            <h3 id="redactorTitle">本機個資去識別化覆核</h3>
+            <p class="redactor-subtitle">
+              處理全程於本機瀏覽器執行，確認後將平面化匯出純圖片並移除原始檔名
+            </p>
+          </div>
+          <button
+            type="button"
+            id="redactorCloseBtn"
+            class="redactor-icon-btn"
+            aria-label="關閉">
+            ✕
+          </button>
+        </header>
+
+        <div id="redactorStatus" class="redactor-status redactor-status--info">
+          準備載入檔案...
+        </div>
+
+        <!-- 工具列與多頁切換 -->
+        <div class="redactor-toolbar">
+          <div class="redactor-tool-group">
+            <button
+              type="button"
+              id="redactorUndoBtn"
+              class="redactor-btn redactor-btn--ghost">
+              ↩ 復原上一筆
+            </button>
+            <button
+              type="button"
+              id="redactorAutoBtn"
+              class="redactor-btn redactor-btn--ghost">
+              ⚡ 重設自動偵測
+            </button>
+            <button
+              type="button"
+              id="redactorClearBtn"
+              class="redactor-btn redactor-btn--danger">
+              🗑 清除本頁遮罩
+            </button>
+          </div>
+
+          <div
+            id="redactorPageNav"
+            class="redactor-page-nav"
+            style="display: none">
+            <button
+              type="button"
+              id="redactorPrevBtn"
+              class="redactor-btn redactor-btn--ghost">
+              ◀ 上一頁
+            </button>
+            <span id="redactorPageLabel" class="redactor-page-label"
+              >第 1 / 1 頁</span
+            >
+            <button
+              type="button"
+              id="redactorNextBtn"
+              class="redactor-btn redactor-btn--ghost">
+              下一頁 ▶
+            </button>
+            <label class="redactor-check-label">
+              <input type="checkbox" id="redactorIncludeCheck" checked />
+              納入本次分析
+            </label>
+          </div>
+        </div>
+
+        <!-- 畫布檢視與手動補塗區 -->
+        <div class="redactor-canvas-wrap">
+          <canvas id="redactorCanvas"></canvas>
+        </div>
+
+        <footer class="redactor-footer">
+          <span class="redactor-hint"
+            >💡 提示：直接於上方報告按住滑鼠左鍵拖曳，即可新增黑色遮蔽框。</span
+          >
+          <div class="redactor-footer-actions">
+            <button
+              type="button"
+              id="redactorCancelBtn"
+              class="redactor-btn redactor-btn--ghost">
+              取消
+            </button>
+            <button
+              type="button"
+              id="redactorConfirmBtn"
+              class="redactor-btn redactor-btn--primary">
+              確認去識別化並匯入
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
     <!-- =========================================================
          JavaScript 主程式區
          ========================================================= -->
@@ -1972,6 +2292,11 @@
         const files = Array.from(fileList || []);
         if (files.length === 0) return;
 
+        if (!window.LabRedactor) {
+          showToast("找不到 redactor.js 模組，請確認檔案已放在同目錄下。", "error");
+          return;
+        }
+
         let currentTotalBytes = appState.labReports.reduce(
           (sum, item) => sum + item.size,
           0,
@@ -1998,37 +2323,58 @@
             continue;
           }
 
-          if (currentTotalBytes + file.size > MAX_LAB_TOTAL_BYTES) {
-            warnings.push("已超過總容量 10 MB 上限，部分檔案未加入。");
-            continue;
-          }
-
           try {
-            const base64 = await readFileAsBase64(file);
-            const isDuplicate = appState.labReports.some(
-              (r) =>
-                r.size === file.size &&
-                r.mimeType === mimeType &&
-                r.base64.slice(0, 120) === base64.slice(0, 120),
-            );
-            if (isDuplicate) {
-              warnings.push("偵測到重複的檢驗報告檔案，已自動略過。");
+            // 攔截檔案：開啟本機去識別化覆核彈窗，並等待衛教師確認匯出
+            const redactedPages = await window.LabRedactor.open(file);
+
+            // 若使用者按下取消或未勾選任何頁面，直接略過
+            if (!redactedPages || redactedPages.length === 0) {
               continue;
             }
 
-            appState.labReportSeq += 1;
-            appState.labReports.push({
-              id: appState.labReportSeq,
-              base64: base64,
-              mimeType: mimeType,
-              size: file.size,
-              typeLabel: mimeType === "application/pdf" ? "PDF" : "圖片",
-            });
-            currentTotalBytes += file.size;
-            addedCount += 1;
+            for (const pageImg of redactedPages) {
+              if (appState.labReports.length >= MAX_LAB_FILES) {
+                warnings.push(
+                  `已達上限 ${MAX_LAB_FILES} 份，其餘頁面未匯入。`,
+                );
+                break;
+              }
+
+              // 由平面化後的 Base64 估算實際圖片位元組大小
+              const estimatedBytes = Math.round(
+                (pageImg.base64.length * 3) / 4,
+              );
+
+              if (currentTotalBytes + estimatedBytes > MAX_LAB_TOTAL_BYTES) {
+                warnings.push("已超過總容量 10 MB 上限，部分頁面未加入。");
+                break;
+              }
+
+              const isDuplicate = appState.labReports.some(
+                (r) =>
+                  r.size === estimatedBytes &&
+                  r.mimeType === pageImg.mimeType &&
+                  r.base64.slice(0, 120) === pageImg.base64.slice(0, 120),
+              );
+              if (isDuplicate) {
+                warnings.push("偵測到重複的檢驗報告頁面，已自動略過。");
+                continue;
+              }
+
+              appState.labReportSeq += 1;
+              appState.labReports.push({
+                id: appState.labReportSeq,
+                base64: pageImg.base64,
+                mimeType: pageImg.mimeType, // 'image/jpeg'，完全相容 Code.gs
+                size: estimatedBytes,
+                typeLabel: "已遮蔽圖片",
+              });
+              currentTotalBytes += estimatedBytes;
+              addedCount += 1;
+            }
           } catch (err) {
-            console.error("Read lab file error:", err);
-            warnings.push("有檔案讀取失敗，請確認檔案是否損毀。");
+            console.error("Redact lab file error:", err);
+            warnings.push("去識別化處理失敗，請確認檔案是否損毀。");
           }
         }
 
@@ -2038,8 +2384,8 @@
           const totalCount = appState.labReports.length;
           const msg =
             totalCount >= 2
-              ? `已載入 ${addedCount} 份報告（目前共 ${totalCount} 份，AI 將進行跨時間點趨勢分析與繪製互動圖表）。`
-              : "已載入 1 份生化檢驗報告（可繼續點擊或拖曳追加其他時間點報告）。";
+              ? `已完成去識別化並載入 ${addedCount} 份報告（目前共 ${totalCount} 份，AI 將進行跨時間點趨勢分析與繪製互動圖表）。`
+              : "已完成去識別化並載入 1 份報告（可繼續點擊或拖曳追加其他時間點報告）。";
           showToast(msg, "success");
         }
 
