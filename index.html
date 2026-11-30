@@ -1903,7 +1903,7 @@
       }
 
       function handleLogout(kickedMessage = "") {
-        const DEBUG_LOGOUT = true; // 排查完成後改為 false 即可恢復一般提示
+        const DEBUG_LOGOUT = false; // 排查完成後改為 false 即可恢復一般提示
 
         const isKicked =
           typeof kickedMessage === "string" && kickedMessage.trim() !== "";
