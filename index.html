@@ -1169,7 +1169,7 @@
                   d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
               </svg>
               <span
-                >請僅上傳同一位個案的歷次報告並先遮蔽表頭個資；系統會自動隱藏原始檔名。</span
+                >請僅上傳同一位個案的歷次報告並於彈窗確認遮蔽表頭個資；系統會自動隱藏原始檔名。</span
               >
             </p>
           </div>
@@ -1693,8 +1693,8 @@
         "#4f46e5", // indigo
       ];
 
-      // 工作階段儲存鍵名
-      const SESSION_STORAGE_KEY = "ai_dialogue_platform_session_v6";
+      // 工作階段儲存鍵名（升級至 v7 以確保舊版未含 sessionToken 之快取自動重新登入）
+      const SESSION_STORAGE_KEY = "ai_dialogue_platform_session_v7";
 
       // 應用程式執行狀態
       const appState = {
@@ -1703,6 +1703,7 @@
         userAccount: "",
         userRole: "user",
         userPassword: "",
+        sessionToken: "",
         labReports: [], // [{ id, base64, mimeType, size, typeLabel }]
         labReportSeq: 0,
         currentMarkdown: "",
@@ -1807,6 +1808,7 @@
               password: appState.userPassword,
               name: appState.userName,
               role: appState.userRole,
+              sessionToken: appState.sessionToken,
             }),
           );
         } catch (err) {
@@ -1819,12 +1821,13 @@
           const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
           if (!raw) return;
           const saved = JSON.parse(raw);
-          if (saved && saved.account && saved.password) {
+          if (saved && saved.account && saved.password && saved.sessionToken) {
             appState.isLoggedIn = true;
             appState.userAccount = saved.account;
             appState.userPassword = saved.password;
             appState.userName = saved.name || "";
             appState.userRole = saved.role || "user";
+            appState.sessionToken = saved.sessionToken;
             switchToWorkspace();
           }
         } catch (err) {
@@ -1875,6 +1878,7 @@
             appState.userAccount = result.user.email || account;
             appState.userRole = result.user.role || "user";
             appState.userPassword = password;
+            appState.sessionToken = result.user.sessionToken || "";
             saveSession();
             switchToWorkspace();
             const greeting = appState.userName
@@ -1898,13 +1902,32 @@
         }
       }
 
-      function handleLogout() {
+      function handleLogout(kickedMessage = "") {
+        const isKicked =
+          typeof kickedMessage === "string" && kickedMessage.trim() !== "";
+
+        // 清空前端狀態前，先備份憑證（僅主動登出時通知後端清空 SessionToken）
+        const logoutPayload =
+          !isKicked &&
+          appState.userAccount &&
+          appState.userPassword &&
+          appState.sessionToken &&
+          !isPlaceholderUrl(GAS_API_URL)
+            ? {
+                action: "logout",
+                account: appState.userAccount,
+                password: appState.userPassword,
+                sessionToken: appState.sessionToken,
+              }
+            : null;
+
         closeLogsModal();
         appState.isLoggedIn = false;
         appState.userName = "";
         appState.userAccount = "";
         appState.userRole = "user";
         appState.userPassword = "";
+        appState.sessionToken = "";
         appState.currentMarkdown = "";
         appState.logsCache = [];
 
@@ -1915,7 +1938,25 @@
         document.getElementById("workspace-view").classList.add("hidden");
         document.getElementById("login-view").classList.remove("hidden");
         resetOutputView();
-        showToast("您已安全登出系統。", "info");
+
+        if (isKicked) {
+          showToast(kickedMessage, "warning");
+        } else {
+          showToast("您已安全登出系統。", "info");
+        }
+
+        // 背景非同步通知 GAS 清空試算表對應帳號的 SessionToken
+        if (logoutPayload) {
+          fetch(GAS_API_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "text/plain;charset=utf-8",
+            },
+            body: JSON.stringify(logoutPayload),
+          }).catch((err) => {
+            console.warn("背景通知後端清空 SessionToken 失敗：", err);
+          });
+        }
       }
 
       function switchToWorkspace() {
@@ -2001,6 +2042,7 @@
               action: "getLogs",
               account: appState.userAccount,
               password: appState.userPassword,
+              sessionToken: appState.sessionToken,
               limit: 50,
             }),
           });
@@ -2019,6 +2061,13 @@
             document.getElementById("logs-loading").classList.add("hidden");
             document.getElementById("logs-content").classList.remove("hidden");
           } else {
+            if (result.code === "SESSION_EXPIRED") {
+              handleLogout(
+                result.message ||
+                  "此帳號已在其他裝置登入，系統已將您安全登出。",
+              );
+              return;
+            }
             throw new Error(
               result.message ||
                 "讀取使用紀錄失敗，請確認後端是否已部署最新版。",
@@ -2210,7 +2259,7 @@
       }
 
       /* =========================================================
-         4A. 多份生化檢驗報告上傳處理 (.pdf / .jpg / .png -> Base64 陣列)
+         4A. 多份生化檢驗報告上傳處理（透過 redactor.js 本機物理去識別化）
              ※ 不保存、不顯示、不傳送原始檔名以防敏感資訊外洩
          ========================================================= */
       function setupLabDragAndDrop() {
@@ -2271,29 +2320,15 @@
         return `${Math.max(1, Math.round(bytes / 1024))} KB`;
       }
 
-      function readFileAsBase64(file) {
-        return new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = (e) => {
-            const dataUrl = String(e.target.result || "");
-            const commaIdx = dataUrl.indexOf(",");
-            if (commaIdx === -1) {
-              reject(new Error("檔案讀取異常"));
-              return;
-            }
-            resolve(dataUrl.slice(commaIdx + 1));
-          };
-          reader.onerror = () => reject(new Error("檔案讀取失敗"));
-          reader.readAsDataURL(file);
-        });
-      }
-
       async function processLabFiles(fileList) {
         const files = Array.from(fileList || []);
         if (files.length === 0) return;
 
         if (!window.LabRedactor) {
-          showToast("找不到 redactor.js 模組，請確認檔案已放在同目錄下。", "error");
+          showToast(
+            "找不到 redactor.js 模組，請確認檔案已放在同目錄下。",
+            "error",
+          );
           return;
         }
 
@@ -2334,9 +2369,7 @@
 
             for (const pageImg of redactedPages) {
               if (appState.labReports.length >= MAX_LAB_FILES) {
-                warnings.push(
-                  `已達上限 ${MAX_LAB_FILES} 份，其餘頁面未匯入。`,
-                );
+                warnings.push(`已達上限 ${MAX_LAB_FILES} 份，其餘頁面未匯入。`);
                 break;
               }
 
@@ -2627,6 +2660,7 @@
               action: "analyze",
               account: appState.userAccount,
               password: appState.userPassword,
+              sessionToken: appState.sessionToken,
               template: template,
               customPrompt: "",
               dialogueDate: dialogueDate,
@@ -2645,6 +2679,13 @@
             displayMarkdownResult(result.result);
             showToast("AI 分析整理完成！", "success");
           } else {
+            if (result.code === "SESSION_EXPIRED") {
+              handleLogout(
+                result.message ||
+                  "此帳號已在其他裝置登入，系統已將您安全登出。",
+              );
+              return;
+            }
             const errMsg =
               result.message || "AI 分析失敗，請稍後再試或聯繫系統管理員。";
             showErrorState(errMsg);
@@ -3883,7 +3924,7 @@
                 legend: { display: false },
                 title: {
                   display: true,
-                  text: `${item.name}${unitLabel}${item.refText ? `　｜　正常參考值：${item.refText}` : ""}`,
+                  text: `${item.name}${unitLabel}${item.refText ? ` ｜ 正常參考值：${item.refText}` : ""}`,
                   color: "#0f172a",
                   font: { size: 13, weight: "700" },
                   padding: { bottom: 18 },
