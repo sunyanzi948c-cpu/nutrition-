@@ -1903,16 +1903,19 @@
       }
 
       function handleLogout(kickedMessage = "") {
+        const DEBUG_LOGOUT = true; // 排查完成後改為 false 即可恢復一般提示
+
         const isKicked =
           typeof kickedMessage === "string" && kickedMessage.trim() !== "";
 
-        // 清空前端狀態前，先備份憑證（僅主動登出時通知後端清空 SessionToken）
+        // 備份登出前狀態，方便判斷為何未送出或送出後端清空請求
+        const hasAccount = Boolean(appState.userAccount);
+        const hasPassword = Boolean(appState.userPassword);
+        const hasToken = Boolean(appState.sessionToken);
+        const hasValidUrl = !isPlaceholderUrl(GAS_API_URL);
+
         const logoutPayload =
-          !isKicked &&
-          appState.userAccount &&
-          appState.userPassword &&
-          appState.sessionToken &&
-          !isPlaceholderUrl(GAS_API_URL)
+          !isKicked && hasAccount && hasPassword && hasToken && hasValidUrl
             ? {
                 action: "logout",
                 account: appState.userAccount,
@@ -1941,22 +1944,77 @@
 
         if (isKicked) {
           showToast(kickedMessage, "warning");
-        } else {
-          showToast("您已安全登出系統。", "info");
+          return;
         }
 
-        // 背景非同步通知 GAS 清空試算表對應帳號的 SessionToken
-        if (logoutPayload) {
-          fetch(GAS_API_URL, {
-            method: "POST",
-            headers: {
-              "Content-Type": "text/plain;charset=utf-8",
-            },
-            body: JSON.stringify(logoutPayload),
-          }).catch((err) => {
-            console.warn("背景通知後端清空 SessionToken 失敗：", err);
-          });
+        if (!logoutPayload) {
+          if (DEBUG_LOGOUT) {
+            const missing = [];
+            if (!hasAccount) missing.push("帳號");
+            if (!hasPassword) missing.push("密碼");
+            if (!hasToken) missing.push("sessionToken");
+            if (!hasValidUrl) missing.push("GAS網址");
+            showToast(
+              `[除錯] 未送出清空請求，本機缺少：${missing.join("、")}`,
+              "warning",
+            );
+          } else {
+            showToast("您已安全登出系統。", "info");
+          }
+          return;
         }
+
+        showToast(
+          DEBUG_LOGOUT
+            ? "已登出，正在等待後端清空 SessionToken..."
+            : "您已安全登出系統。",
+          "info",
+        );
+
+        // 背景非同步通知 GAS 清空試算表對應帳號的 SessionToken 並回報結果
+        fetch(GAS_API_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "text/plain;charset=utf-8",
+          },
+          body: JSON.stringify(logoutPayload),
+        })
+          .then(async (res) => {
+            if (!res.ok) {
+              throw new Error(`HTTP ${res.status}`);
+            }
+            return res.json();
+          })
+          .then((result) => {
+            console.log("[Logout Debug]", result);
+            if (!DEBUG_LOGOUT) return;
+
+            if (result.status === "success" && result.cleared === true) {
+              showToast(
+                "[除錯] 後端已成功清空試算表 SessionToken。",
+                "success",
+              );
+            } else if (
+              result.status === "success" &&
+              result.cleared === false
+            ) {
+              showToast(
+                "[除錯] 後端回傳 cleared: false（Token 與試算表不符，未清空）。",
+                "warning",
+              );
+            } else {
+              showToast(
+                `[除錯] 後端回傳錯誤：${result.message || JSON.stringify(result)}`,
+                "error",
+              );
+            }
+          })
+          .catch((err) => {
+            console.warn("背景通知後端清空 SessionToken 失敗：", err);
+            if (DEBUG_LOGOUT) {
+              showToast(`[除錯] 登出請求失敗：${err.message}`, "error");
+            }
+          });
       }
 
       function switchToWorkspace() {
