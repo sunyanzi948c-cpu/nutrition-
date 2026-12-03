@@ -1203,6 +1203,84 @@
             </p>
           </div>
 
+          <!-- 3B. 上傳 HIS 結構化檢驗歷程 (.xls HTML 表格，免去識別化轉圖) -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5 gap-2">
+              <label class="text-sm font-semibold text-slate-700">
+                上傳 HIS 檢驗歷程
+                <span class="text-xs font-normal text-slate-400"
+                  >(選填，院內匯出 .xls 表格)</span
+                >
+              </label>
+              <button
+                type="button"
+                id="btn-clear-his-xls"
+                onclick="clearHisExcel()"
+                class="hidden text-xs font-medium text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-0.5 rounded-lg transition flex-shrink-0">
+                移除歷程
+              </button>
+            </div>
+
+            <div
+              id="his-xls-dropzone"
+              onclick="document.getElementById('his-xls-input').click()"
+              class="border-2 border-dashed border-slate-300 hover:border-teal-500 hover:bg-teal-50/30 rounded-xl p-4 text-center cursor-pointer transition group">
+              <input
+                type="file"
+                id="his-xls-input"
+                accept=".xls,.html,.htm,application/vnd.ms-excel,text/html"
+                class="hidden"
+                onchange="handleHisXlsSelect(event)" />
+              <div class="flex flex-col items-center justify-center gap-1.5">
+                <svg
+                  class="w-7 h-7 text-slate-400 group-hover:text-teal-600 transition"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24">
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+                </svg>
+                <p
+                  id="his-xls-title"
+                  class="text-sm text-slate-600 font-medium">
+                  點擊選擇或拖曳
+                  <span class="text-teal-700 font-semibold">.xls</span>（HIS
+                  歷程匯出檔）
+                </p>
+                <p id="his-xls-sub" class="text-xs text-slate-400">
+                  純本機解析、自動隱藏原始檔名與單點過濾，完整歷程直連趨勢圖
+                </p>
+              </div>
+            </div>
+
+            <!-- 已載入摘要與送交 AI 之細項區間設定 -->
+            <div
+              id="his-xls-summary-card"
+              class="hidden mt-2.5 px-3 py-2.5 bg-teal-50/60 border border-teal-200 rounded-xl text-xs space-y-2">
+              <p
+                id="his-xls-meta-text"
+                class="text-teal-800 font-medium leading-relaxed"></p>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label for="his-xls-ai-range" class="text-slate-600 font-medium"
+                  >送交 AI 之逐次明細區間：</label
+                >
+                <select
+                  id="his-xls-ai-range"
+                  class="px-2 py-1 text-xs bg-white border border-teal-300 rounded-lg focus:border-teal-600 outline-none">
+                  <option value="1y">近 1 年明細 ＋ 全期統計</option>
+                  <option value="2y" selected>
+                    近 2 年明細 ＋ 全期統計（推薦）
+                  </option>
+                  <option value="5y">近 5 年明細 ＋ 全期統計</option>
+                  <option value="all">全部歷程明細</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
           <!-- 4. .txt / .md 對話文字檔拖曳 / 點擊上傳區 -->
           <div>
             <label class="block text-sm font-semibold text-slate-700 mb-1.5"
@@ -1735,6 +1813,7 @@
         sessionToken: "",
         labReports: [], // [{ id, base64, mimeType, size, typeLabel }]
         labReportSeq: 0,
+        hisExcelData: null, // HIS .xls 解析後之完整結構化資料（不含原始檔名）
         currentMarkdown: "",
         outputViewMode: "preview", // 'preview' | 'raw'
         isAnalyzing: false,
@@ -1745,12 +1824,16 @@
       // 樞鈕互動趨勢圖狀態
       const pivotChartState = {
         instance: null,
+        source: "dom", // 'his_excel' | 'dom'
         dates: [],
+        dateTs: [],
         items: [], // [{ index, name, values, rawValues, refText, refRange, unit, trend, isAbnormal }]
         mode: "single", // 'single' | 'compare'
         chartType: "line", // 'line' | 'bar'
         filter: "all", // 'all' | 'abnormal'
-        showDataLabels: true, // 預設開啟資料點數值標籤，方便列印 PDF 判讀
+        timeWindow: "all", // '1y' | '2y' | '5y' | 'all'
+        granularity: "raw", // 'raw' | 'quarter' | 'year'
+        showDataLabels: true, // 預設開啟資料點數值標籤，超過 12 點自動降噪
         selectedSingleIdx: 0,
         selectedCompareIndices: [],
       };
@@ -1788,6 +1871,7 @@
         setDialogueDateToday();
         setupDragAndDrop();
         setupLabDragAndDrop();
+        setupHisXlsDragAndDrop();
         updateCharCount();
         restoreSessionIfAvailable();
 
@@ -1967,6 +2051,7 @@
         document.getElementById("login-password").value = "";
         document.getElementById("btn-admin-logs").classList.add("hidden");
         clearAllLabReports(true);
+        clearHisExcel(true);
         document.getElementById("workspace-view").classList.add("hidden");
         document.getElementById("login-view").classList.remove("hidden");
         resetOutputView();
@@ -2609,6 +2694,413 @@
       }
 
       /* =========================================================
+         4A-2. HIS 結構化檢驗歷程 (.xls HTML 表格) 上傳與解析模組
+               ※ 自動隱藏原始檔名、過濾個資列、保留單點給 AI、衍生 UPCR
+         ========================================================= */
+      const HIS_ITEM_META = {
+        hba1c: { refText: "<5.7", unit: "%" },
+        cholesterol: { refText: "<200", unit: "mg/dL" },
+        tg: { refText: "<150", unit: "mg/dL" },
+        "ldl-c": { refText: "<100", unit: "mg/dL" },
+        "hdl-c": { refText: ">40", unit: "mg/dL" },
+        "t-cho/hdl-cho": { refText: "<5.0", unit: "" },
+        收縮壓: { refText: "<130", unit: "mmHg" },
+        舒張壓: { refText: "<80", unit: "mmHg" },
+        "s-cr.": { refText: "0.5-1.3", unit: "mg/dL" },
+        gfr: { refText: ">=60", unit: "ml/min/1.73m²" },
+        "u-acr": { refText: "<30", unit: "mg/g" },
+        "u-malbumin": { refText: "<30", unit: "mg/L" },
+        "u-cr": { refText: "", unit: "mg/dL" },
+        "urine-protein": { refText: "<15", unit: "mg/dL" },
+        "upcr (推算)": { refText: "<150", unit: "mg/g" },
+        bmi: { refText: "18.5-24.9", unit: "kg/m²" },
+        體重: { refText: "", unit: "kg" },
+        腰圍: { refText: "<90", unit: "cm" },
+        臀圍: { refText: "", unit: "cm" },
+        腰臀比: { refText: "<0.9", unit: "" },
+      };
+
+      function setupHisXlsDragAndDrop() {
+        const dropzone = document.getElementById("his-xls-dropzone");
+        if (!dropzone) return;
+
+        ["dragenter", "dragover"].forEach((evtName) => {
+          dropzone.addEventListener(evtName, (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropzone.classList.add("dropzone-active");
+          });
+        });
+
+        ["dragleave", "drop"].forEach((evtName) => {
+          dropzone.addEventListener(evtName, (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropzone.classList.remove("dropzone-active");
+          });
+        });
+
+        dropzone.addEventListener("drop", (e) => {
+          const files = e.dataTransfer.files;
+          if (files && files.length > 0) {
+            processHisExcelFile(files[0]);
+          }
+        });
+      }
+
+      function handleHisXlsSelect(event) {
+        const file = event.target.files && event.target.files[0];
+        if (file) {
+          processHisExcelFile(file);
+        }
+        event.target.value = "";
+      }
+
+      function parseStandardDateToTs(dateStr) {
+        const m = String(dateStr || "")
+          .trim()
+          .match(/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})/);
+        if (!m) return NaN;
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+      }
+
+      function normalizeDateLabel(dateStr) {
+        const m = String(dateStr || "")
+          .trim()
+          .match(/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})/);
+        if (!m) return String(dateStr || "").trim();
+        return `${m[1]}/${String(m[2]).padStart(2, "0")}/${String(m[3]).padStart(2, "0")}`;
+      }
+
+      async function processHisExcelFile(file) {
+        try {
+          const rawText = await file.text();
+          if (!rawText || !/<table\b/i.test(rawText)) {
+            showToast(
+              "此檔案非 HIS 匯出的 HTML 表格格式 (.xls)，請確認由院內系統匯出後再試。",
+              "error",
+            );
+            return;
+          }
+
+          const doc = new DOMParser().parseFromString(rawText, "text/html");
+          const table =
+            doc.querySelector("table#GridView1") || doc.querySelector("table");
+          if (!table) {
+            showToast("找不到可解析的檢驗表格內容。", "error");
+            return;
+          }
+
+          const rows = Array.from(table.querySelectorAll("tr"));
+          if (rows.length < 2) {
+            showToast("檢驗表格資料列不足，無法解析。", "error");
+            return;
+          }
+
+          const getCells = (tr) =>
+            Array.from(tr.querySelectorAll("th, td")).map((el) =>
+              el.textContent.replace(/\s+/g, " ").trim(),
+            );
+
+          const headerCells = getCells(rows[0]);
+          const dateEntries = [];
+          for (let col = 1; col < headerCells.length; col++) {
+            const label = normalizeDateLabel(headerCells[col]);
+            const ts = parseStandardDateToTs(label);
+            if (!isNaN(ts)) {
+              dateEntries.push({ origCol: col, label, ts });
+            }
+          }
+
+          if (dateEntries.length === 0) {
+            showToast("表頭未偵測到有效的日期欄位（YYYY/MM/DD）。", "error");
+            return;
+          }
+
+          // 強制由舊到新排序，相容正序與倒序匯出報表
+          dateEntries.sort((a, b) => a.ts - b.ts);
+          const dates = dateEntries.map((d) => d.label);
+          const dateTs = dateEntries.map((d) => d.ts);
+
+          const piiRowRegex =
+            /姓名|病歷號|身分證|生日|出生|電話|手機|地址|性別|病患/i;
+          const rawRowMap = new Map();
+          const allItems = [];
+
+          for (let rIdx = 1; rIdx < rows.length; rIdx++) {
+            const cells = getCells(rows[rIdx]);
+            const name = cells[0];
+            if (!name || piiRowRegex.test(name)) continue;
+
+            const rawValues = [];
+            const values = [];
+            let validTotal = 0;
+            let validNumeric = 0;
+            let abnormalFound = false;
+
+            const meta = HIS_ITEM_META[name.toLowerCase()] || {
+              refText: "",
+              unit: "",
+            };
+            const refRange = parseReferenceRange(meta.refText);
+
+            for (let i = 0; i < dateEntries.length; i++) {
+              const rawCell = cells[dateEntries[i].origCol] || "";
+              rawValues.push(rawCell || "-");
+              if (rawCell) {
+                validTotal++;
+                const parsed = parseLabNumericCell(rawCell);
+                values.push(parsed.value);
+                if (parsed.value !== null) {
+                  validNumeric++;
+                  if (
+                    parsed.flagAbnormal ||
+                    isValueOutOfRange(parsed.value, refRange)
+                  ) {
+                    abnormalFound = true;
+                  }
+                } else if (/(\+|陽|異常|高|低)/.test(rawCell)) {
+                  abnormalFound = true;
+                }
+              } else {
+                values.push(null);
+              }
+            }
+
+            if (validTotal === 0) continue;
+
+            const itemObj = {
+              name,
+              values,
+              rawValues,
+              refText: meta.refText,
+              refRange,
+              unit: meta.unit,
+              trend: "",
+              isAbnormal: abnormalFound,
+              validTotal,
+              validNumeric,
+              isDerived: false,
+            };
+
+            allItems.push(itemObj);
+            rawRowMap.set(name.toLowerCase(), itemObj);
+          }
+
+          if (allItems.length === 0) {
+            showToast("表格內未找到有效的檢驗數值。", "error");
+            return;
+          }
+
+          // 自動衍生 UPCR (推算)：同時具備 Urine-protein 與 U-cr（假設同為 mg/dL）
+          let derivedUpcrCount = 0;
+          const uProtItem = rawRowMap.get("urine-protein");
+          const uCrItem = rawRowMap.get("u-cr");
+          if (uProtItem && uCrItem) {
+            const upcrVals = [];
+            const upcrRaws = [];
+            let upcrAbnormal = false;
+            const upcrMeta = HIS_ITEM_META["upcr (推算)"];
+            const upcrRefRange = parseReferenceRange(upcrMeta.refText);
+
+            for (let i = 0; i < dates.length; i++) {
+              const up = uProtItem.values[i];
+              const uc = uCrItem.values[i];
+              if (up !== null && uc !== null && uc > 0) {
+                const val = Number(((up / uc) * 1000).toFixed(1));
+                upcrVals.push(val);
+                upcrRaws.push(String(val));
+                derivedUpcrCount++;
+                if (isValueOutOfRange(val, upcrRefRange)) {
+                  upcrAbnormal = true;
+                }
+              } else {
+                upcrVals.push(null);
+                upcrRaws.push("-");
+              }
+            }
+
+            if (derivedUpcrCount > 0) {
+              allItems.push({
+                name: "UPCR (推算)",
+                values: upcrVals,
+                rawValues: upcrRaws,
+                refText: upcrMeta.refText,
+                refRange: upcrRefRange,
+                unit: upcrMeta.unit,
+                trend: "",
+                isAbnormal: upcrAbnormal,
+                validTotal: derivedUpcrCount,
+                validNumeric: derivedUpcrCount,
+                isDerived: true,
+              });
+            }
+          }
+
+          // 僅將「有效數值 >= 2 筆」之指標送進 Chart.js，避免單點／定性項目產生空圖
+          const chartItems = allItems
+            .filter((it) => it.validNumeric >= 2)
+            .map((it, idx) => Object.assign({}, it, { index: idx }));
+
+          // 嚴格不保存 file.name（避免檔名含姓氏外洩）
+          appState.hisExcelData = {
+            dates,
+            dateTs,
+            allItems,
+            chartItems,
+            dateRange: {
+              first: dates[0],
+              last: dates[dates.length - 1],
+              count: dates.length,
+            },
+            derivedUpcrCount,
+          };
+
+          renderHisExcelUI();
+          showToast(
+            `已載入 HIS 檢驗歷程（${dates[0]}～${dates[dates.length - 1]}，共 ${dates.length} 次、${chartItems.length} 項可繪圖指標；原始檔名已隱藏）。`,
+            "success",
+          );
+        } catch (err) {
+          console.error("Parse HIS Excel error:", err);
+          showToast("解析 HIS Excel 檔失敗，請確認檔案格式是否完整。", "error");
+        }
+      }
+
+      function clearHisExcel(silent = false) {
+        appState.hisExcelData = null;
+        const input = document.getElementById("his-xls-input");
+        if (input) input.value = "";
+        renderHisExcelUI();
+        if (!silent) {
+          showToast("已移除 HIS 檢驗歷程檔案。", "info");
+        }
+      }
+
+      function renderHisExcelUI() {
+        const data = appState.hisExcelData;
+        const dropzone = document.getElementById("his-xls-dropzone");
+        const clearBtn = document.getElementById("btn-clear-his-xls");
+        const summaryCard = document.getElementById("his-xls-summary-card");
+        const titleEl = document.getElementById("his-xls-title");
+        const subEl = document.getElementById("his-xls-sub");
+        if (!dropzone) return;
+
+        if (!data) {
+          dropzone.classList.remove("border-teal-400", "bg-teal-50/40");
+          dropzone.classList.add("border-slate-300");
+          clearBtn.classList.add("hidden");
+          summaryCard.classList.add("hidden");
+          titleEl.innerHTML =
+            '點擊選擇或拖曳 <span class="text-teal-700 font-semibold">.xls</span>（HIS 歷程匯出檔）';
+          titleEl.className = "text-sm text-slate-600 font-medium";
+          subEl.textContent =
+            "純本機解析、自動隱藏原始檔名與單點過濾，完整歷程直連趨勢圖";
+          subEl.className = "text-xs text-slate-400";
+          return;
+        }
+
+        dropzone.classList.add("border-teal-400", "bg-teal-50/40");
+        dropzone.classList.remove("border-slate-300");
+        clearBtn.classList.remove("hidden");
+        summaryCard.classList.remove("hidden");
+        titleEl.textContent = `已載入 HIS 檢驗歷程（${data.dateRange.first} ～ ${data.dateRange.last}）`;
+        titleEl.className = "text-sm text-teal-700 font-semibold";
+        subEl.textContent = "點此可重新選擇其他 HIS 歷程檔覆蓋";
+        subEl.className = "text-xs text-teal-600";
+
+        const textOnlyCount = data.allItems.length - data.chartItems.length;
+        const upcrNote =
+          data.derivedUpcrCount > 0
+            ? `・已自動推算 UPCR（${data.derivedUpcrCount} 次）`
+            : "";
+        const textOnlyNote =
+          textOnlyCount > 0
+            ? `（另有 ${textOnlyCount} 項單點／定性僅供 AI 判讀）`
+            : "";
+
+        document.getElementById("his-xls-meta-text").textContent =
+          `共 ${data.dateRange.count} 個檢驗日期・${data.chartItems.length} 項可繪圖指標${textOnlyNote}${upcrNote}・原始檔名已隱藏`;
+      }
+
+      function buildHisExcelPromptText(hisData, rangeMode = "2y") {
+        const { dates, dateTs, allItems, dateRange } = hisData;
+        const maxTs = dateTs[dateTs.length - 1];
+        const dayMs = 86400000;
+        let cutoffTs = -Infinity;
+        let rangeLabel = "全部歷程";
+
+        if (rangeMode === "1y") {
+          cutoffTs = maxTs - 365 * dayMs;
+          rangeLabel = "近 1 年";
+        } else if (rangeMode === "2y") {
+          cutoffTs = maxTs - 730 * dayMs;
+          rangeLabel = "近 2 年";
+        } else if (rangeMode === "5y") {
+          cutoffTs = maxTs - 1825 * dayMs;
+          rangeLabel = "近 5 年";
+        }
+
+        const recentIndices = [];
+        for (let i = 0; i < dateTs.length; i++) {
+          if (dateTs[i] >= cutoffTs) recentIndices.push(i);
+        }
+
+        const lines = [
+          `【HIS 結構化檢驗歷程摘要】總跨度：${dateRange.first} ～ ${dateRange.last}（共 ${dateRange.count} 個日期；以下提供各指標全期統計與「${rangeLabel}」完整紀錄）`,
+          "（判讀備註：1. 跨時間點趨勢對照表請僅挑選最近 4～6 個主要採檢日期列出即可，避免表格過寬影響閱讀；2. 若 U-Malbumin 跨期出現約 10 倍量級突變可能屬檢驗單位切換，腎功能分期請優先以 U-ACR、UPCR 與 GFR 為主；3. UPCR (推算) 係假設 Urine-protein 與 U-cr 同為 mg/dL 換算，僅供趨勢輔助參考。）",
+        ];
+
+        for (const item of allItems) {
+          const allPairs = [];
+          const recentPairs = [];
+          const numEntries = [];
+
+          for (let i = 0; i < dates.length; i++) {
+            const raw = item.rawValues[i];
+            if (!raw || raw === "-") continue;
+            allPairs.push({ date: dates[i], raw, val: item.values[i] });
+            if (item.values[i] !== null) {
+              numEntries.push({ date: dates[i], val: item.values[i] });
+            }
+          }
+
+          for (const idx of recentIndices) {
+            const raw = item.rawValues[idx];
+            if (raw && raw !== "-") {
+              recentPairs.push(`${dates[idx]}:${raw}`);
+            }
+          }
+
+          const first = allPairs[0];
+          const last = allPairs[allPairs.length - 1];
+          const recentStr =
+            recentPairs.length > 0
+              ? recentPairs.join(", ")
+              : `此區間無紀錄（最後紀錄 ${last.date}:${last.raw}）`;
+
+          if (numEntries.length > 0) {
+            let minE = numEntries[0];
+            let maxE = numEntries[0];
+            for (const e of numEntries) {
+              if (e.val < minE.val) minE = e;
+              if (e.val > maxE.val) maxE = e;
+            }
+            const unitStr = item.unit ? ` ${item.unit}` : "";
+            lines.push(
+              `- ${item.name}${unitStr}（共 ${numEntries.length} 次｜最早 ${first.date}:${first.raw}｜最低 ${minE.val} [${minE.date}]｜最高 ${maxE.val} [${maxE.date}]｜最新 ${last.date}:${last.raw}）｜${rangeLabel}：${recentStr}`,
+            );
+          } else {
+            lines.push(
+              `- ${item.name}（定性共 ${allPairs.length} 次｜最早 ${first.date}:${first.raw}｜最新 ${last.date}:${last.raw}）｜${rangeLabel}：${recentStr}`,
+            );
+          }
+        }
+
+        return lines.join("\n");
+      }
+
+      /* =========================================================
          4B. 對話輸入與 .txt / .md 檔案拖曳上傳
          ========================================================= */
       function updateCharCount() {
@@ -2715,10 +3207,11 @@
           .getElementById("dialogue-date")
           .value.trim();
         const labCount = appState.labReports.length;
+        const hasHisExcel = Boolean(appState.hisExcelData);
 
-        if (!transcript && labCount === 0) {
+        if (!transcript && labCount === 0 && !hasHisExcel) {
           showToast(
-            "請至少輸入對話逐字稿，或上傳至少一份生化檢驗報告。",
+            "請至少輸入對話逐字稿、上傳 HIS 檢驗歷程 (.xls)，或上傳生化檢驗報告。",
             "warning",
           );
           document.getElementById("transcript-input").focus();
@@ -2730,7 +3223,21 @@
           return;
         }
 
-        setAnalyzingState(true, labCount);
+        // 若有上傳 HIS .xls，將精簡統計與近期數值併入送給 AI（不改動左側原輸入框）
+        let finalTranscript = transcript;
+        if (hasHisExcel) {
+          const aiRange =
+            document.getElementById("his-xls-ai-range")?.value || "2y";
+          const hisText = buildHisExcelPromptText(
+            appState.hisExcelData,
+            aiRange,
+          );
+          finalTranscript = transcript
+            ? `${hisText}\n\n【原始對話逐字稿】\n${transcript}`
+            : hisText;
+        }
+
+        setAnalyzingState(true, labCount, hasHisExcel);
 
         try {
           const labPayload = appState.labReports.map((r) => ({
@@ -2751,7 +3258,7 @@
               template: template,
               customPrompt: "",
               dialogueDate: dialogueDate,
-              transcript: transcript,
+              transcript: finalTranscript,
               labReports: labPayload,
             }),
           });
@@ -2914,7 +3421,7 @@
         document.getElementById("error-state").classList.remove("hidden");
       }
 
-      function setAnalyzingState(isLoading, labCount = 0) {
+      function setAnalyzingState(isLoading, labCount = 0, hasHisExcel = false) {
         appState.isAnalyzing = isLoading;
         const btn = document.getElementById("btn-analyze");
         const icon = document.getElementById("analyze-icon");
@@ -2930,7 +3437,11 @@
           const titleEl = document.getElementById("loading-title");
           const descEl = document.getElementById("loading-desc");
 
-          if (labCount >= 2) {
+          if (hasHisExcel) {
+            titleEl.textContent = "AI 正在分析 HIS 長期檢驗歷程...";
+            descEl.textContent =
+              "正在整合全期統計基線、近期數值演變與 KDIGO／台灣指引建議，完成後將自動掛載全期互動趨勢圖";
+          } else if (labCount >= 2) {
             titleEl.textContent = `AI 正在跨時間點綜合分析 ${labCount} 份檢驗報告...`;
             descEl.textContent =
               "正在逐份擷取採檢日期與異常數值、建立歷次趨勢對照表並整合衛教建議，多份檔案約需 20～35 秒";
@@ -3037,8 +3548,12 @@
           }
           pivotChartState.instance = null;
         }
+        pivotChartState.source = "dom";
         pivotChartState.dates = [];
+        pivotChartState.dateTs = [];
         pivotChartState.items = [];
+        pivotChartState.timeWindow = "all";
+        pivotChartState.granularity = "raw";
         pivotChartState.selectedSingleIdx = 0;
         pivotChartState.selectedCompareIndices = [];
         const existingCard = document.getElementById("pivot-trend-chart-card");
@@ -3261,35 +3776,226 @@
       }
 
       /**
-       * 若報告包含 2 個以上檢驗日期的趨勢對照表，於表格正下方建立並繪製樞鈕互動趨勢圖
+       * 依時間視窗篩選日期索引
+       */
+      function getFilteredDateIndices(dateTs, timeWindow) {
+        if (!dateTs || dateTs.length === 0) return [];
+        const allIdx = dateTs.map((_, i) => i);
+        if (timeWindow === "all") return allIdx;
+
+        const validTs = dateTs.filter((t) => !isNaN(t));
+        if (validTs.length === 0) return allIdx;
+
+        const maxTs = Math.max(...validTs);
+        const dayMs = 86400000;
+        let spanDays = Infinity;
+        if (timeWindow === "1y") spanDays = 365;
+        else if (timeWindow === "2y") spanDays = 730;
+        else if (timeWindow === "5y") spanDays = 1825;
+
+        const cutoff = maxTs - spanDays * dayMs;
+        return allIdx.filter((i) => isNaN(dateTs[i]) || dateTs[i] >= cutoff);
+      }
+
+      /**
+       * 將單一或多個指標依粒度（raw / quarter / year）收斂為可直接繪圖的序列
+       */
+      function buildSeriesForChart(
+        items,
+        indices,
+        dates,
+        dateTs,
+        granularity,
+        dropEmptyForSingle,
+      ) {
+        if (granularity === "raw") {
+          const keptIdx = indices.filter((colIdx) => {
+            if (dropEmptyForSingle && items.length === 1) {
+              return items[0].values[colIdx] !== null;
+            }
+            return items.some((it) => it.values[colIdx] !== null);
+          });
+
+          const labels = keptIdx.map((i) => dates[i]);
+          const seriesList = items.map((it) => ({
+            item: it,
+            values: keptIdx.map((i) => it.values[i]),
+            rawValues: keptIdx.map((i) => it.rawValues[i]),
+            buckets: keptIdx.map((i) => ({
+              count: it.values[i] !== null ? 1 : 0,
+              min: it.values[i],
+              max: it.values[i],
+            })),
+          }));
+
+          return { labels, seriesList };
+        }
+
+        const bucketOrder = [];
+        const bucketColsMap = new Map();
+
+        for (const colIdx of indices) {
+          const ts = dateTs[colIdx];
+          let key = dates[colIdx];
+          if (!isNaN(ts)) {
+            const d = new Date(ts);
+            const y = d.getFullYear();
+            if (granularity === "year") {
+              key = `${y}`;
+            } else {
+              const q = Math.floor(d.getMonth() / 3) + 1;
+              key = `${y}-Q${q}`;
+            }
+          }
+          if (!bucketColsMap.has(key)) {
+            bucketColsMap.set(key, []);
+            bucketOrder.push(key);
+          }
+          bucketColsMap.get(key).push(colIdx);
+        }
+
+        const filteredKeys = bucketOrder.filter((key) => {
+          const cols = bucketColsMap.get(key);
+          return cols.some((colIdx) =>
+            items.some((it) => it.values[colIdx] !== null),
+          );
+        });
+
+        const seriesList = items.map((it) => {
+          const vals = [];
+          const raws = [];
+          const buckets = [];
+
+          for (const key of filteredKeys) {
+            const cols = bucketColsMap.get(key);
+            const nums = cols
+              .map((c) => it.values[c])
+              .filter((v) => v !== null);
+            if (nums.length === 0) {
+              vals.push(null);
+              raws.push("-");
+              buckets.push({ count: 0, min: null, max: null });
+            } else {
+              const avg = Number(
+                (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2),
+              );
+              vals.push(avg);
+              raws.push(String(avg));
+              buckets.push({
+                count: nums.length,
+                min: Math.min(...nums),
+                max: Math.max(...nums),
+              });
+            }
+          }
+          return { item: it, values: vals, rawValues: raws, buckets };
+        });
+
+        return { labels: filteredKeys, seriesList };
+      }
+
+      function formatAxisDateTick(label, totalTicks, granularity) {
+        if (granularity === "year") return label;
+        if (granularity === "quarter") return label.replace(/^20/, "");
+        if (totalTicks > 10) {
+          const m = String(label).match(/^(\d{4})[\/\-\.](\d{1,2})/);
+          if (m) return `${m[1].slice(2)}/${m[2].padStart(2, "0")}`;
+        }
+        return label;
+      }
+
+      function syncPivotTimeControlButtons() {
+        document.querySelectorAll(".pivot-win-btn").forEach((btn) => {
+          const active =
+            btn.getAttribute("data-window") === pivotChartState.timeWindow;
+          btn.className = active
+            ? "pivot-win-btn px-2.5 py-1 text-xs font-semibold rounded-lg bg-teal-600 text-white border border-teal-600 transition"
+            : "pivot-win-btn px-2.5 py-1 text-xs font-medium rounded-lg bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 transition";
+        });
+        document.querySelectorAll(".pivot-gran-btn").forEach((btn) => {
+          const active =
+            btn.getAttribute("data-gran") === pivotChartState.granularity;
+          btn.className = active
+            ? "pivot-gran-btn px-2.5 py-1 text-xs font-semibold rounded-lg bg-white text-teal-700 shadow-xs transition"
+            : "pivot-gran-btn px-2.5 py-1 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-800 transition";
+        });
+      }
+
+      function setPivotTimeWindow(win) {
+        pivotChartState.timeWindow = win;
+        const countInWin = getFilteredDateIndices(
+          pivotChartState.dateTs,
+          win,
+        ).length;
+        // 切換長區間時若節點過多，自動收斂為年度／季度均值（仍可手動點回逐次原始）
+        if (win === "all" && countInWin > 24) {
+          pivotChartState.granularity = "year";
+        } else if (win === "5y" && countInWin > 20) {
+          pivotChartState.granularity = "quarter";
+        } else {
+          pivotChartState.granularity = "raw";
+        }
+        syncPivotTimeControlButtons();
+        renderPivotChartCanvas();
+      }
+
+      function setPivotGranularity(gran) {
+        if (pivotChartState.granularity === gran) return;
+        pivotChartState.granularity = gran;
+        syncPivotTimeControlButtons();
+        renderPivotChartCanvas();
+      }
+
+      /**
+       * 若具備 HIS 歷程檔或報告包含 2 個以上檢驗日期的趨勢對照表，於報告中建立並繪製樞鈕互動趨勢圖
        */
       function mountPivotTrendChartIfApplicable(outputEl) {
         if (typeof Chart === "undefined") return;
 
-        const extracted = extractTrendTableFromDom(outputEl);
-        if (
-          !extracted ||
-          extracted.dates.length < 2 ||
-          extracted.items.length === 0
-        ) {
+        const domExtracted = extractTrendTableFromDom(outputEl);
+        const hasHisData =
+          appState.hisExcelData &&
+          appState.hisExcelData.dates.length >= 2 &&
+          appState.hisExcelData.chartItems.length > 0;
+
+        if (!hasHisData && (!domExtracted || domExtracted.dates.length < 2)) {
           return;
         }
 
-        pivotChartState.dates = extracted.dates;
-        pivotChartState.items = extracted.items;
+        const dates = hasHisData
+          ? appState.hisExcelData.dates
+          : domExtracted.dates;
+        const dateTs = hasHisData
+          ? appState.hisExcelData.dateTs
+          : dates.map((d) => parseStandardDateToTs(d));
+        const items = hasHisData
+          ? appState.hisExcelData.chartItems
+          : domExtracted.items;
+
+        pivotChartState.source = hasHisData ? "his_excel" : "dom";
+        pivotChartState.dates = dates;
+        pivotChartState.dateTs = dateTs;
+        pivotChartState.items = items;
         pivotChartState.mode = "single";
         pivotChartState.chartType = "line";
         pivotChartState.filter = "all";
         pivotChartState.showDataLabels = true;
 
-        // 預設選中第一個異常項目；若全部正常則選第一項
-        const abnormalItems = extracted.items.filter((it) => it.isAbnormal);
+        const validTs = dateTs.filter((t) => !isNaN(t));
+        const spanDays =
+          validTs.length >= 2
+            ? (Math.max(...validTs) - Math.min(...validTs)) / 86400000
+            : 0;
+        const showTimeControls = dates.length > 6 || spanDays > 380;
+        pivotChartState.timeWindow = spanDays > 760 ? "2y" : "all";
+        pivotChartState.granularity = "raw";
+
+        const abnormalItems = items.filter((it) => it.isAbnormal);
         pivotChartState.selectedSingleIdx =
           abnormalItems.length > 0 ? abnormalItems[0].index : 0;
 
-        // 多項比較模式預設勾選異常項目（若無異常則前 4 項，上限 MAX_COMPARE_ITEMS）
         const defaultComparePool =
-          abnormalItems.length > 0 ? abnormalItems : extracted.items;
+          abnormalItems.length > 0 ? abnormalItems : items;
         pivotChartState.selectedCompareIndices = defaultComparePool
           .slice(0, Math.min(4, MAX_COMPARE_ITEMS))
           .map((it) => it.index);
@@ -3300,10 +4006,10 @@
           "pivot-chart-card my-5 bg-slate-50/70 border border-teal-200/80 rounded-2xl p-4 sm:p-5 shadow-xs";
 
         const abnormalCount = abnormalItems.length;
-        const totalCount = extracted.items.length;
+        const totalCount = items.length;
+        const sourceTag = hasHisData ? "HIS 完整歷程直連" : "報告表格整合";
 
         card.innerHTML = `
-          <!-- 圖表標題與工具列 -->
           <div class="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-slate-200/80">
             <div class="flex items-center gap-2.5 min-w-0">
               <div class="w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center flex-shrink-0 shadow-xs">
@@ -3316,133 +4022,89 @@
                   跨時間點檢驗趨勢圖（樞鈕篩選）
                 </h4>
                 <p id="pivot-chart-subtitle" class="text-xs text-slate-500 mt-0.5">
-                  已自動整合 ${extracted.dates.length} 個檢驗日期・共 ${totalCount} 項可比對指標（${abnormalCount} 項異常）
+                  ${sourceTag}・${dates[0]} ～ ${dates[dates.length - 1]}（共 ${dates.length} 次・${totalCount} 項指標・${abnormalCount} 項異常）
                 </p>
               </div>
             </div>
 
-            <!-- 右側控制群組（列印時隱藏） -->
             <div class="no-print flex flex-wrap items-center gap-1.5">
-              <!-- 分析模式切換 -->
               <div class="inline-flex rounded-xl bg-slate-200/80 p-0.5">
-                <button
-                  type="button"
-                  id="pivot-btn-mode-single"
-                  onclick="setPivotChartMode('single')"
-                  class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white text-teal-700 shadow-xs transition">
-                  單項數值
-                </button>
-                <button
-                  type="button"
-                  id="pivot-btn-mode-compare"
-                  onclick="setPivotChartMode('compare')"
-                  class="px-2.5 py-1 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-800 transition">
-                  多項變化率 (%)
-                </button>
+                <button type="button" id="pivot-btn-mode-single" onclick="setPivotChartMode('single')" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white text-teal-700 shadow-xs transition">單項數值</button>
+                <button type="button" id="pivot-btn-mode-compare" onclick="setPivotChartMode('compare')" class="px-2.5 py-1 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-800 transition">多項變化率 (%)</button>
               </div>
-
-              <!-- 圖表類型切換 -->
               <div class="inline-flex rounded-xl bg-slate-200/80 p-0.5">
-                <button
-                  type="button"
-                  id="pivot-btn-type-line"
-                  onclick="setPivotChartType('line')"
-                  class="px-2 py-1 text-xs font-semibold rounded-lg bg-white text-teal-700 shadow-xs transition">
-                  折線
-                </button>
-                <button
-                  type="button"
-                  id="pivot-btn-type-bar"
-                  onclick="setPivotChartType('bar')"
-                  class="px-2 py-1 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-800 transition">
-                  長條
-                </button>
+                <button type="button" id="pivot-btn-type-line" onclick="setPivotChartType('line')" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white text-teal-700 shadow-xs transition">折線</button>
+                <button type="button" id="pivot-btn-type-bar" onclick="setPivotChartType('bar')" class="px-2.5 py-1 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-800 transition">長條</button>
               </div>
-
-              <!-- 數值標籤顯示開關（預設開啟） -->
-              <button
-                type="button"
-                id="pivot-btn-toggle-labels"
-                onclick="togglePivotDataLabels()"
-                title="切換圖表資料點數值標籤顯示"
-                class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-300 rounded-xl transition">
-                <span>數值標籤：開</span>
-              </button>
-
-              <!-- 下載 PNG -->
-              <button
-                type="button"
-                onclick="downloadPivotChartPng()"
-                title="下載目前趨勢圖 (PNG)"
-                class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-teal-700 bg-white hover:bg-teal-50 border border-teal-200 rounded-xl transition">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
-                </svg>
+              <button type="button" id="pivot-btn-toggle-labels" onclick="togglePivotDataLabels()" title="切換圖表資料點數值標籤顯示" class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-300 rounded-xl transition"><span>數值標籤：開</span></button>
+              <button type="button" onclick="downloadPivotChartPng()" title="下載目前趨勢圖 (PNG)" class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-teal-700 bg-white hover:bg-teal-50 border border-teal-200 rounded-xl transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
                 <span>下載圖表</span>
               </button>
             </div>
           </div>
 
-          <!-- 樞鈕篩選器區（列印時隱藏） -->
+          <div class="no-print ${showTimeControls ? "" : "hidden"} mt-3 flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/70">
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="text-xs font-semibold text-slate-600 mr-1">時間範圍：</span>
+              <button type="button" data-window="1y" onclick="setPivotTimeWindow('1y')" class="pivot-win-btn px-2.5 py-1 text-xs rounded-lg border transition">近 1 年</button>
+              <button type="button" data-window="2y" onclick="setPivotTimeWindow('2y')" class="pivot-win-btn px-2.5 py-1 text-xs rounded-lg border transition">近 2 年</button>
+              <button type="button" data-window="5y" onclick="setPivotTimeWindow('5y')" class="pivot-win-btn px-2.5 py-1 text-xs rounded-lg border transition">近 5 年</button>
+              <button type="button" data-window="all" onclick="setPivotTimeWindow('all')" class="pivot-win-btn px-2.5 py-1 text-xs rounded-lg border transition">全部 (${dates.length}次)</button>
+            </div>
+            <div class="flex items-center gap-1">
+              <span class="text-xs font-semibold text-slate-600 mr-1">聚合粒度：</span>
+              <div class="inline-flex rounded-xl bg-slate-200/80 p-0.5">
+                <button type="button" data-gran="raw" onclick="setPivotGranularity('raw')" class="pivot-gran-btn px-2.5 py-1 text-xs rounded-lg transition">逐次原始</button>
+                <button type="button" data-gran="quarter" onclick="setPivotGranularity('quarter')" class="pivot-gran-btn px-2.5 py-1 text-xs rounded-lg transition">季度均值</button>
+                <button type="button" data-gran="year" onclick="setPivotGranularity('year')" class="pivot-gran-btn px-2.5 py-1 text-xs rounded-lg transition">年度均值</button>
+              </div>
+            </div>
+          </div>
+
           <div class="no-print mt-3.5 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-1.5">
                 <span class="text-xs font-semibold text-slate-600">指標篩選：</span>
-                <button
-                  type="button"
-                  id="pivot-filter-all"
-                  onclick="setPivotItemFilter('all')"
-                  class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-teal-600 text-white transition">
-                  全部項目 (${totalCount})
-                </button>
-                <button
-                  type="button"
-                  id="pivot-filter-abnormal"
-                  onclick="setPivotItemFilter('abnormal')"
-                  class="px-2.5 py-1 text-xs font-medium rounded-lg bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 transition ${abnormalCount === 0 ? "opacity-50 cursor-not-allowed" : ""}"
-                  ${abnormalCount === 0 ? "disabled" : ""}>
-                  僅看異常 (${abnormalCount})
-                </button>
+                <button type="button" id="pivot-filter-all" onclick="setPivotItemFilter('all')" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-teal-600 text-white transition">全部項目 (${totalCount})</button>
+                <button type="button" id="pivot-filter-abnormal" onclick="setPivotItemFilter('abnormal')" class="px-2.5 py-1 text-xs font-medium rounded-lg bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 transition ${abnormalCount === 0 ? "opacity-50 cursor-not-allowed" : ""}" ${abnormalCount === 0 ? "disabled" : ""}>僅看異常 (${abnormalCount})</button>
               </div>
-
-              <!-- 多項比較模式專用快捷按鈕 -->
               <div id="pivot-compare-actions" class="hidden flex items-center gap-1.5 text-xs">
                 <span id="pivot-compare-hint" class="text-slate-500">已選 0/${MAX_COMPARE_ITEMS} 項</span>
-                <button
-                  type="button"
-                  onclick="selectPivotPreset('abnormal')"
-                  class="px-2 py-0.5 font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-md transition">
-                  全選異常
-                </button>
-                <button
-                  type="button"
-                  onclick="selectPivotPreset('clear')"
-                  class="px-2 py-0.5 font-medium text-slate-600 bg-white hover:bg-slate-100 border border-slate-200 rounded-md transition">
-                  清除
-                </button>
+                <button type="button" onclick="selectPivotPreset('abnormal')" class="px-2 py-0.5 font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-md transition">全選異常</button>
+                <button type="button" onclick="selectPivotPreset('clear')" class="px-2 py-0.5 font-medium text-slate-600 bg-white hover:bg-slate-100 border border-slate-200 rounded-md transition">清除</button>
               </div>
             </div>
-
-            <!-- 可點擊切換／勾選的檢驗項目標籤列 -->
             <div id="pivot-item-pills" class="flex flex-wrap gap-1.5"></div>
           </div>
 
-          <!-- 圖表畫布區 -->
           <div class="mt-4 bg-white border border-slate-200/90 rounded-xl p-3 sm:p-4">
-            <div class="relative h-[270px] sm:h-[310px] w-full">
+            <div class="relative h-[280px] sm:h-[320px] w-full">
               <canvas id="pivot-trend-canvas"></canvas>
             </div>
           </div>
 
-          <!-- 底部數值摘要列 -->
-          <div
-            id="pivot-chart-summary"
-            class="mt-3 px-3.5 py-2.5 bg-white border border-slate-200/80 rounded-xl text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2"></div>
+          <div id="pivot-chart-summary" class="mt-3 px-3.5 py-2.5 bg-white border border-slate-200/80 rounded-xl text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2"></div>
         `;
 
-        // 精準插入在「跨時間點趨勢對照表」正下方
-        extracted.tableEl.insertAdjacentElement("afterend", card);
+        if (domExtracted && domExtracted.tableEl) {
+          domExtracted.tableEl.insertAdjacentElement("afterend", card);
+        } else {
+          const headings = Array.from(outputEl.querySelectorAll("h2"));
+          const sec2 = headings.find((h) =>
+            /二、|趨勢|生化檢驗/.test(h.textContent),
+          );
+          const sec3 = headings.find((h) => /三、/.test(h.textContent));
+          if (sec3) {
+            sec3.insertAdjacentElement("beforebegin", card);
+          } else if (sec2) {
+            sec2.insertAdjacentElement("afterend", card);
+          } else {
+            outputEl.prepend(card);
+          }
+        }
 
+        syncPivotTimeControlButtons();
         renderPivotItemPills();
         renderPivotChartCanvas();
       }
@@ -3769,7 +4431,7 @@
       }
 
       /**
-       * Chart.js 外掛 2：在每個資料點／長條上方直接繪製高對比數值標籤（含防重疊調整）
+       * Chart.js 外掛 2（升級版）：超過 12 節點自動切換「關鍵點降噪模式」（首點、最新點、最高、最低）
        */
       const pivotValueLabelsPlugin = {
         id: "pivotValueLabels",
@@ -3794,12 +4456,37 @@
           });
           if (visibleDatasets.length === 0) return;
 
+          const labelCount = chart.data.labels ? chart.data.labels.length : 0;
+          const denseMode = labelCount > 12;
+
+          // 高密度模式：每條線僅標註首點、最新點、最高值、最低值
+          const keyIndexSets = visibleDatasets.map(({ ds }) => {
+            if (!denseMode) return null;
+            const set = new Set();
+            let firstIdx = -1,
+              lastIdx = -1,
+              minIdx = -1,
+              maxIdx = -1;
+            for (let i = 0; i < ds.data.length; i++) {
+              const v = ds.data[i];
+              if (v === null || v === undefined) continue;
+              if (firstIdx === -1) firstIdx = i;
+              lastIdx = i;
+              if (minIdx === -1 || v < ds.data[minIdx]) minIdx = i;
+              if (maxIdx === -1 || v > ds.data[maxIdx]) maxIdx = i;
+            }
+            if (firstIdx !== -1) set.add(firstIdx);
+            if (lastIdx !== -1) set.add(lastIdx);
+            if (minIdx !== -1) set.add(minIdx);
+            if (maxIdx !== -1) set.add(maxIdx);
+            return set;
+          });
+
           ctx.save();
           ctx.font = '600 11px "Inter", "Noto Sans TC", sans-serif';
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
 
-          const labelCount = chart.data.labels ? chart.data.labels.length : 0;
           const minGapY = 20;
           const padX = 5;
           const boxH = 18;
@@ -3807,20 +4494,27 @@
           for (let dataIdx = 0; dataIdx < labelCount; dataIdx++) {
             const labelsAtX = [];
 
-            for (const entry of visibleDatasets) {
+            visibleDatasets.forEach((entry, vIdx) => {
               const { ds, meta } = entry;
               const val = ds.data[dataIdx];
               const pt = meta.data[dataIdx];
-              if (val === null || val === undefined || !pt) continue;
+              if (val === null || val === undefined || !pt) return;
 
-              // 多項變化率比較模式：第 1 個時間點若全部重疊於 0%，略過重複標籤避免擁擠
+              if (
+                denseMode &&
+                keyIndexSets[vIdx] &&
+                !keyIndexSets[vIdx].has(dataIdx)
+              ) {
+                return;
+              }
+
               if (
                 mode === "compare" &&
                 visibleDatasets.length > 1 &&
                 dataIdx === 0 &&
                 val === 0
               ) {
-                continue;
+                return;
               }
 
               let text = "";
@@ -3851,7 +4545,6 @@
                 bgColor = "rgba(255, 255, 255, 0.95)";
               }
 
-              // 計算標籤初始座標（負值長條放於下方，其餘放於點／長條上方）
               let targetY = pt.y - 16;
               if (chartType === "bar" && val < 0) {
                 targetY = pt.y + 15;
@@ -3860,16 +4553,15 @@
               labelsAtX.push({
                 x: pt.x,
                 y: targetY,
-                text: text,
-                textColor: textColor,
-                borderColor: borderColor,
-                bgColor: bgColor,
+                text,
+                textColor,
+                borderColor,
+                bgColor,
               });
-            }
+            });
 
             if (labelsAtX.length === 0) continue;
 
-            // 多條線於同一時間點時，依 Y 座標排序並自動錯開避免文字重疊
             if (labelsAtX.length > 1 && chartType === "line") {
               labelsAtX.sort((a, b) => a.y - b.y);
               for (let k = 1; k < labelsAtX.length; k++) {
@@ -3877,7 +4569,6 @@
                   labelsAtX[k].y = labelsAtX[k - 1].y + minGapY;
                 }
               }
-              // 若推擠超出底部，整體往上微調
               const overflowBottom =
                 labelsAtX[labelsAtX.length - 1].y +
                 boxH / 2 -
@@ -3892,12 +4583,9 @@
             for (const lbl of labelsAtX) {
               const textW = ctx.measureText(lbl.text).width;
               const boxW = textW + padX * 2;
-
-              // 邊界防裁切（確保貼近左右或頂部的標籤依然完整顯示）
               const minCenterX = chartArea.left + boxW / 2 + 2;
               const maxCenterX = chartArea.right - boxW / 2 - 2;
               const drawX = Math.max(minCenterX, Math.min(maxCenterX, lbl.x));
-
               const minCenterY = boxH / 2 + 4;
               const maxCenterY = chartArea.bottom - boxH / 2 - 2;
               const drawY = Math.max(minCenterY, Math.min(maxCenterY, lbl.y));
@@ -3936,8 +4624,15 @@
         }
 
         const dates = pivotChartState.dates;
+        const dateTs = pivotChartState.dateTs;
         const chartType = pivotChartState.chartType;
         const showLabels = pivotChartState.showDataLabels;
+        const granularity = pivotChartState.granularity;
+        const granLabelMap = {
+          raw: "逐次",
+          quarter: "季度均值",
+          year: "年度均值",
+        };
 
         if (pivotChartState.mode === "single") {
           const item =
@@ -3945,17 +4640,47 @@
             pivotChartState.items[0];
           if (!item) return;
 
-          const pointColors = item.values.map((v, idx) => {
-            if (v === null) return "#94a3b8";
-            const rawFlag = /(高|低|陽|異常|↑|↓)/i.test(
-              item.rawValues[idx] || "",
+          let indices = getFilteredDateIndices(
+            dateTs,
+            pivotChartState.timeWindow,
+          );
+          let autoFallbackAll = false;
+          let built = buildSeriesForChart(
+            [item],
+            indices,
+            dates,
+            dateTs,
+            granularity,
+            true,
+          );
+
+          // 若所選近期間此項目不足 2 點（例如僅早期量過的血壓／BMI），自動展開全期避免空圖
+          if (built.labels.length < 2 && pivotChartState.timeWindow !== "all") {
+            indices = dateTs.map((_, i) => i);
+            built = buildSeriesForChart(
+              [item],
+              indices,
+              dates,
+              dateTs,
+              granularity,
+              true,
             );
+            autoFallbackAll = true;
+          }
+
+          const { labels, seriesList } = built;
+          const s = seriesList[0];
+          if (!s || labels.length === 0) return;
+          const denseMode = labels.length > 12;
+
+          const pointColors = s.values.map((v, idx) => {
+            if (v === null) return "#94a3b8";
+            const rawFlag = /(高|低|陽|異常|↑|↓)/i.test(s.rawValues[idx] || "");
             const outOfRange = isValueOutOfRange(v, item.refRange);
             return rawFlag || outOfRange ? "#e11d48" : "#0d9488";
           });
 
-          // 計算合適的 Y 軸建議邊界，確保參考線與數值標籤皆完整呈現不被裁切
-          const nums = item.values.filter((v) => v !== null);
+          const nums = s.values.filter((v) => v !== null);
           if (item.refRange) {
             if (item.refRange.min !== null) nums.push(item.refRange.min);
             if (item.refRange.max !== null) nums.push(item.refRange.max);
@@ -3970,16 +4695,19 @@
             minNum >= 0 ? Math.max(0, minNum - pad * 0.7) : minNum - pad;
 
           const unitLabel = item.unit ? ` (${item.unit})` : "";
+          const granSuffix =
+            granularity !== "raw" ? `・${granLabelMap[granularity]}` : "";
 
           pivotChartState.instance = new Chart(canvas.getContext("2d"), {
             type: chartType,
             data: {
-              labels: dates,
+              labels,
               datasets: [
                 {
                   label: `${item.name}${unitLabel}`,
-                  data: item.values,
-                  _rawValues: item.rawValues,
+                  data: s.values,
+                  _rawValues: s.rawValues,
+                  _buckets: s.buckets,
                   borderColor: "#0d9488",
                   backgroundColor:
                     chartType === "bar"
@@ -3991,14 +4719,14 @@
                       : "rgba(13, 148, 136, 0.12)",
                   pointBackgroundColor: pointColors,
                   pointBorderColor: "#ffffff",
-                  pointBorderWidth: 2,
-                  pointRadius: 6,
-                  pointHoverRadius: 8,
-                  borderWidth: 2.5,
+                  pointBorderWidth: denseMode ? 1.5 : 2,
+                  pointRadius: denseMode ? 3.5 : 6,
+                  pointHoverRadius: 7,
+                  borderWidth: denseMode ? 2 : 2.5,
                   tension: 0.25,
                   fill: false,
                   spanGaps: true,
-                  maxBarThickness: 56,
+                  maxBarThickness: 52,
                   borderRadius: chartType === "bar" ? 6 : 0,
                 },
               ],
@@ -4006,15 +4734,13 @@
             options: {
               responsive: true,
               maintainAspectRatio: false,
-              layout: {
-                padding: { top: 8, right: 12, left: 4, bottom: 0 },
-              },
+              layout: { padding: { top: 8, right: 12, left: 4, bottom: 0 } },
               interaction: { mode: "index", intersect: false },
               plugins: {
                 legend: { display: false },
                 title: {
                   display: true,
-                  text: `${item.name}${unitLabel}${item.refText ? ` ｜ 正常參考值：${item.refText}` : ""}`,
+                  text: `${item.name}${unitLabel}${granSuffix}${item.refText ? ` ｜ 參考值：${item.refText}` : ""}`,
                   color: "#0f172a",
                   font: { size: 13, weight: "700" },
                   padding: { bottom: 18 },
@@ -4025,13 +4751,17 @@
                   callbacks: {
                     label: (ctx) => {
                       const idx = ctx.dataIndex;
-                      const raw = item.rawValues[idx] || "-";
-                      return ` 數值：${raw}${item.unit ? " " + item.unit : ""}`;
+                      const b = s.buckets[idx];
+                      const u = item.unit ? ` ${item.unit}` : "";
+                      if (granularity !== "raw" && b && b.count > 1) {
+                        return ` ${granLabelMap[granularity]}：${s.values[idx]}${u}（共 ${b.count} 次：${b.min}～${b.max}）`;
+                      }
+                      return ` 數值：${s.rawValues[idx] || "-"}${u}`;
                     },
                     afterLabel: () => {
                       const lines = [];
-                      if (item.refText) lines.push(` 正常值：${item.refText}`);
-                      if (item.trend) lines.push(` 趨勢：${item.trend}`);
+                      if (item.refText) lines.push(` 參考值：${item.refText}`);
+                      if (item.trend) lines.push(` AI 趨勢：${item.trend}`);
                       return lines;
                     },
                   },
@@ -4050,7 +4780,18 @@
                   grid: { display: false },
                   ticks: {
                     color: "#475569",
-                    font: { size: 12, weight: "500" },
+                    font: { size: 11, weight: "500" },
+                    autoSkip: true,
+                    maxTicksLimit: 8,
+                    maxRotation: 0,
+                    callback: function (value) {
+                      const rawLbl = this.getLabelForValue(value);
+                      return formatAxisDateTick(
+                        rawLbl,
+                        labels.length,
+                        granularity,
+                      );
+                    },
                   },
                 },
                 y: {
@@ -4070,10 +4811,11 @@
             plugins: [pivotReferencePlugin, pivotValueLabelsPlugin],
           });
 
-          // 更新單項數值摘要列
-          const validPairs = item.values
-            .map((v, i) => ({ val: v, raw: item.rawValues[i], date: dates[i] }))
+          const validPairs = s.values
+            .map((v, i) => ({ val: v, raw: s.rawValues[i], date: labels[i] }))
             .filter((p) => p.val !== null);
+          if (validPairs.length === 0) return;
+
           const firstP = validPairs[0];
           const lastP = validPairs[validPairs.length - 1];
           const diff = lastP.val - firstP.val;
@@ -4086,16 +4828,32 @@
           const pctText =
             pct !== null ? ` (${diff > 0 ? "+" : ""}${pct}%)` : "";
 
+          const badges = [];
+          if (autoFallbackAll) {
+            badges.push(
+              '<span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">此項目近期間資料不足，已自動展開全期</span>',
+            );
+          }
+          if (denseMode && showLabels) {
+            badges.push(
+              '<span class="text-slate-400">節點較多，自動僅標首尾與極值</span>',
+            );
+          }
+          if (item.trend) {
+            badges.push(
+              `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ${item.isAbnormal ? "bg-rose-50 text-rose-700 border border-rose-200" : "bg-teal-50 text-teal-700 border border-teal-200"}">AI 趨勢：${escapeHtml(item.trend)}</span>`,
+            );
+          }
+
           summaryEl.innerHTML = `
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span><strong class="text-slate-800">${escapeHtml(item.name)}</strong>：${escapeHtml(firstP.raw)} → <strong class="text-slate-800">${escapeHtml(lastP.raw)}</strong> ${escapeHtml(item.unit)}</span>
+              <span><strong class="text-slate-800">${escapeHtml(item.name)}</strong>（${labels.length} 點）：${escapeHtml(firstP.raw)} → <strong class="text-slate-800">${escapeHtml(lastP.raw)}</strong> ${escapeHtml(item.unit)}</span>
               <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono">變化 ${diffSign}${diffFormatted}${pctText}</span>
-              ${item.refText ? `<span class="text-emerald-700">正常區間：${escapeHtml(item.refText)}</span>` : ""}
+              ${item.refText ? `<span class="text-emerald-700">參考值：${escapeHtml(item.refText)}</span>` : ""}
             </div>
-            ${item.trend ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ${item.isAbnormal ? "bg-rose-50 text-rose-700 border border-rose-200" : "bg-teal-50 text-teal-700 border border-teal-200"}">AI 趨勢：${escapeHtml(item.trend)}</span>` : ""}
+            <div class="flex flex-wrap items-center gap-1.5">${badges.join("")}</div>
           `;
         } else {
-          // 多項比較模式：相對首次檢驗變化率 (%)
           const selectedItems = pivotChartState.selectedCompareIndices
             .map((idx) => pivotChartState.items[idx])
             .filter(Boolean);
@@ -4106,11 +4864,32 @@
             return;
           }
 
+          const indices = getFilteredDateIndices(
+            dateTs,
+            pivotChartState.timeWindow,
+          );
+          const { labels, seriesList } = buildSeriesForChart(
+            selectedItems,
+            indices,
+            dates,
+            dateTs,
+            granularity,
+            false,
+          );
+
+          if (labels.length < 2) {
+            summaryEl.innerHTML =
+              '<span class="text-amber-700 font-medium">所選時間範圍內可比較節點不足 2 次，請切換「近 5 年」或「全部」檢視。</span>';
+            return;
+          }
+
+          const denseMode = labels.length > 12;
           const allPctValues = [0];
-          const datasets = selectedItems.map((item, dsIdx) => {
+          const datasets = seriesList.map((s, dsIdx) => {
+            const item = s.item;
             const color = CHART_PALETTE[dsIdx % CHART_PALETTE.length];
-            const firstValid = item.values.find((v) => v !== null && v !== 0);
-            const pctData = item.values.map((v) => {
+            const firstValid = s.values.find((v) => v !== null && v !== 0);
+            const pctData = s.values.map((v) => {
               if (v === null || firstValid === undefined) return null;
               const p = Number(
                 (((v - firstValid) / Math.abs(firstValid)) * 100).toFixed(1),
@@ -4128,14 +4907,14 @@
               pointBackgroundColor: color,
               pointBorderColor: "#ffffff",
               pointBorderWidth: 1.5,
-              pointRadius: 5,
+              pointRadius: denseMode ? 3 : 5,
               pointHoverRadius: 7,
-              borderWidth: 2.2,
+              borderWidth: denseMode ? 2 : 2.2,
               tension: 0.25,
               fill: false,
               spanGaps: true,
               borderRadius: chartType === "bar" ? 5 : 0,
-              _metaItem: item,
+              _metaSeries: s,
             };
           });
 
@@ -4145,16 +4924,11 @@
 
           pivotChartState.instance = new Chart(canvas.getContext("2d"), {
             type: chartType,
-            data: {
-              labels: dates,
-              datasets: datasets,
-            },
+            data: { labels, datasets },
             options: {
               responsive: true,
               maintainAspectRatio: false,
-              layout: {
-                padding: { top: 8, right: 16, left: 4, bottom: 0 },
-              },
+              layout: { padding: { top: 8, right: 16, left: 4, bottom: 0 } },
               interaction: { mode: "index", intersect: false },
               plugins: {
                 legend: {
@@ -4169,7 +4943,7 @@
                 },
                 title: {
                   display: true,
-                  text: "多指標同步趨勢比較（以首次檢驗為 0% 基準之變化率 %）",
+                  text: `多指標同步趨勢比較（${granLabelMap[granularity]}・以區間首次為 0% 基準）`,
                   color: "#0f172a",
                   font: { size: 13, weight: "700" },
                   padding: { bottom: 16 },
@@ -4179,31 +4953,37 @@
                   padding: 10,
                   callbacks: {
                     label: (ctx) => {
-                      const item = ctx.dataset._metaItem;
+                      const s = ctx.dataset._metaSeries;
                       const idx = ctx.dataIndex;
                       const pctVal = ctx.parsed.y;
                       const sign = pctVal > 0 ? "+" : "";
-                      const raw = item ? item.rawValues[idx] : "-";
-                      const unit = item && item.unit ? ` ${item.unit}` : "";
-                      return ` ${ctx.dataset.label}：${sign}${pctVal}%（原值 ${raw}${unit}）`;
+                      const raw = s ? s.rawValues[idx] : "-";
+                      const unit =
+                        s && s.item && s.item.unit ? ` ${s.item.unit}` : "";
+                      return ` ${ctx.dataset.label}：${sign}${pctVal}%（數值 ${raw}${unit}）`;
                     },
                   },
                 },
-                pivotReferenceBand: {
-                  refRange: null,
-                  zeroBaseline: true,
-                },
-                pivotValueLabels: {
-                  enabled: showLabels,
-                  mode: "compare",
-                },
+                pivotReferenceBand: { refRange: null, zeroBaseline: true },
+                pivotValueLabels: { enabled: showLabels, mode: "compare" },
               },
               scales: {
                 x: {
                   grid: { display: false },
                   ticks: {
                     color: "#475569",
-                    font: { size: 12, weight: "500" },
+                    font: { size: 11, weight: "500" },
+                    autoSkip: true,
+                    maxTicksLimit: 8,
+                    maxRotation: 0,
+                    callback: function (value) {
+                      const rawLbl = this.getLabelForValue(value);
+                      return formatAxisDateTick(
+                        rawLbl,
+                        labels.length,
+                        granularity,
+                      );
+                    },
                   },
                 },
                 y: {
@@ -4217,7 +4997,7 @@
                   },
                   title: {
                     display: true,
-                    text: "相對首次變化率 (%)",
+                    text: "相對區間首次變化率 (%)",
                     color: "#64748b",
                     font: { size: 11 },
                   },
@@ -4228,8 +5008,8 @@
           });
 
           summaryEl.innerHTML = `
-            <span>已選取 <strong class="text-slate-800">${selectedItems.length}</strong> 項指標進行跨單位同圖比較，圖表直接顯示變化率（%）且滑鼠移至資料點可檢視原始數值。</span>
-            <span class="text-slate-400">以最早有效檢驗值作為 0% 基準線</span>
+            <span>已選取 <strong class="text-slate-800">${selectedItems.length}</strong> 項指標比較（共 ${labels.length} 個時間點），滑鼠懸停可檢視原值。</span>
+            <span class="text-slate-400">${denseMode && showLabels ? "節點較多，自動僅標首尾與極值" : "以該區間最早有效值作為 0% 基準線"}</span>
           `;
         }
       }
