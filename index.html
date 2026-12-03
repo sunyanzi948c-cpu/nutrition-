@@ -203,14 +203,25 @@
 
       /* 列印 / 另存 PDF 專用樣式：只列印分析結果報告與趨勢圖 */
       @media print {
+        @page {
+          size: A4 portrait;
+          margin: 12mm 12mm 15mm 12mm;
+        }
+        html,
         body {
+          display: block !important;
+          height: auto !important;
+          min-height: 0 !important;
+          overflow: visible !important;
           background-color: #ffffff !important;
         }
         .no-print {
           display: none !important;
         }
-        #workspace-view {
+        #workspace-view:not(.hidden) {
           display: block !important;
+          min-height: 0 !important;
+          height: auto !important;
         }
         #workspace-main {
           display: block !important;
@@ -219,14 +230,31 @@
           max-width: 100% !important;
         }
         #output-panel {
+          display: block !important;
           border: none !important;
+          border-radius: 0 !important;
           box-shadow: none !important;
+          min-height: 0 !important;
           height: auto !important;
           overflow: visible !important;
         }
-        #preview-container {
+        /* 關鍵修正：解除中間層「結果顯示區域容器」的 flex 與 overflow-hidden 裁切 */
+        #output-panel > div:not(.no-print) {
+          display: block !important;
+          height: auto !important;
+          min-height: 0 !important;
           overflow: visible !important;
-          padding: 0 !important;
+        }
+        #preview-container:not(.hidden) {
+          display: block !important;
+          height: auto !important;
+          overflow: visible !important;
+          padding: 0 0 24px 0 !important;
+        }
+        .markdown-body h2,
+        .markdown-body h3 {
+          break-after: avoid;
+          page-break-after: avoid;
         }
         .markdown-body h2,
         .markdown-body th,
@@ -246,6 +274,7 @@
           font-size: 0.8rem;
         }
         .markdown-body tr {
+          break-inside: avoid;
           page-break-inside: avoid;
         }
       }
@@ -638,7 +667,7 @@
                 id="stat-quota-card"
                 class="bg-slate-50 border border-slate-200 rounded-xl p-4">
                 <p class="text-xs font-medium text-slate-600">
-                  今日 429 額度上限
+                  今日 429 限流／額度異常
                 </p>
                 <p
                   id="stat-today-quota"
@@ -2754,7 +2783,7 @@
               );
             } else if (isQuotaError(errMsg)) {
               showToast(
-                "AI 免費分析額度已達上限，詳情請見右側提示。",
+                "AI 請求過於頻繁或付費額度已達上限（429），詳情請見右側提示。",
                 "warning",
               );
             } else {
@@ -2780,7 +2809,10 @@
           text.includes("resource_exhausted") ||
           text.includes("rate limit") ||
           text.includes("額度") ||
-          text.includes("上限")
+          text.includes("上限") ||
+          text.includes("限流") ||
+          text.includes("預付") ||
+          text.includes("餘額")
         );
       }
 
@@ -2843,10 +2875,10 @@
           iconWrapper.className =
             "w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center mb-4";
           iconWrapper.innerHTML = icons.quota;
-          titleEl.textContent = "目前 AI 免費分析額度已達上限";
+          titleEl.textContent = "AI 請求過於頻繁或付費額度已達上限";
           titleEl.className = "text-lg font-bold text-slate-800 mb-2";
           descEl.textContent =
-            "短時間內使用過於頻繁，或今日的免費 AI 分析次數已全部用盡。建議您先稍候 1 分鐘後點擊下方「重新嘗試分析」；若仍顯示此訊息，代表今日免費額度已滿，請於隔日再試或聯繫管理員。";
+            "短時間內連續送出過多分析請求（速率限制 HTTP 429），或帳戶預付餘額／每月花費上限已用盡。請先稍候 30～60 秒後點擊「重新嘗試分析」；若仍無法執行，請聯繫管理員至 Google AI Studio 檢查預付餘額（Billing）與月上限（Spend）。";
           detailBox.className =
             "hidden w-full max-w-md text-left bg-amber-50/50 border border-amber-200 rounded-xl p-3.5 mb-5 text-xs text-slate-600 leading-relaxed break-words";
           if (retryBtn) {
