@@ -128,30 +128,32 @@
         color: #475569;
         border-radius: 0 0.5rem 0.5rem 0;
       }
+      /* 網頁檢視專用：寬表格外層水平捲動容器，防止多欄趨勢表被右側裁切 */
+      .table-scroll-wrap {
+        width: 100%;
+        max-width: 100%;
+        overflow-x: auto;
+        margin: 0.85rem 0 1.25rem 0;
+        -webkit-overflow-scrolling: touch;
+      }
       .markdown-body table {
         width: 100%;
         border-collapse: collapse;
-        margin: 1rem 0 1.25rem 0;
-        font-size: 0.86rem;
-        overflow-x: auto;
-        display: block;
-      }
-      @media (min-width: 768px) {
-        .markdown-body table {
-          display: table;
-        }
+        margin: 0;
+        font-size: 0.84rem;
+        display: table;
       }
       .markdown-body th {
         background-color: #f1f5f9;
         color: #0f172a;
         font-weight: 600;
         text-align: left;
-        padding: 0.55rem 0.75rem;
+        padding: 0.45rem 0.6rem;
         border: 1px solid #cbd5e1;
         white-space: nowrap;
       }
       .markdown-body td {
-        padding: 0.55rem 0.75rem;
+        padding: 0.45rem 0.6rem;
         border: 1px solid #e2e8f0;
         vertical-align: top;
       }
@@ -268,14 +270,46 @@
           border: 1px solid #cbd5e1 !important;
           box-shadow: none !important;
         }
+        .table-scroll-wrap {
+          overflow: visible !important;
+          margin: 0.45rem 0 0.9rem 0 !important;
+        }
+        .markdown-body ul,
+        .markdown-body ol {
+          padding-left: 1.1rem !important;
+        }
         .markdown-body table {
           display: table !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          table-layout: auto !important;
           page-break-inside: auto;
-          font-size: 0.8rem;
+          font-size: 0.72rem !important;
+          line-height: 1.35 !important;
+        }
+        .markdown-body thead {
+          display: table-header-group;
+        }
+        .markdown-body th,
+        .markdown-body td {
+          white-space: normal !important;
+          padding: 0.28rem 0.35rem !important;
+          word-break: break-word !important;
+          overflow-wrap: anywhere !important;
+        }
+        .markdown-body th {
+          font-size: 0.7rem !important;
+        }
+        .markdown-body th:last-child,
+        .markdown-body td:last-child {
+          min-width: 95px;
         }
         .markdown-body tr {
           break-inside: avoid;
           page-break-inside: avoid;
+        }
+        #pivot-trend-canvas {
+          max-width: 100% !important;
         }
       }
 
@@ -1402,7 +1436,7 @@
              ================================================= -->
         <div
           id="output-panel"
-          class="lg:col-span-7 flex flex-col bg-white rounded-2xl shadow-sm border border-slate-200 min-h-[620px] lg:min-h-[760px] overflow-hidden">
+          class="lg:col-span-7 min-w-0 flex flex-col bg-white rounded-2xl shadow-sm border border-slate-200 min-h-[620px] lg:min-h-[760px] overflow-hidden">
           <!-- 頂部工具列 -->
           <div
             class="no-print flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 bg-slate-50/80 border-b border-slate-200">
@@ -1648,7 +1682,7 @@
             <!-- 狀態 4：Markdown 渲染預覽區 -->
             <div
               id="preview-container"
-              class="hidden flex-1 p-6 sm:p-8 overflow-y-auto">
+              class="hidden flex-1 min-w-0 p-5 sm:p-7 overflow-y-auto">
               <article id="markdown-output" class="markdown-body"></article>
             </div>
 
@@ -3465,18 +3499,57 @@
       /* =========================================================
          6. 報告渲染、樞鈕篩選式互動趨勢圖、複製、下載與列印
          ========================================================= */
+      /**
+       * 清理 AI 偶爾輸出的原始 LaTeX 符號（如 $\ge$、$mg/dL$），避免在表格內顯示亂碼並撐寬欄位
+       */
+      function sanitizeMarkdownMath(md) {
+        return String(md || "")
+          .replace(/\$\s*\\ge(?:q)?\s*\$/gi, "≥")
+          .replace(/\$\s*\\le(?:q)?\s*\$/gi, "≤")
+          .replace(/\$\s*\\pm\s*\$/gi, "±")
+          .replace(/\$\s*\\times\s*\$/gi, "×")
+          .replace(/\\ge(?:q)?(?=\s|\d|$)/gi, "≥")
+          .replace(/\\le(?:q)?(?=\s|\d|$)/gi, "≤")
+          .replace(/\$([^$\n]{1,30})\$/g, (_m, inner) =>
+            inner
+              .replace(/\^\{?2\}?/g, "²")
+              .replace(/\^\{?3\}?/g, "³")
+              .replace(/\\ge(?:q)?/gi, "≥")
+              .replace(/\\le(?:q)?/gi, "≤")
+              .trim(),
+          );
+      }
+
+      /**
+       * 將所有 Markdown 表格包進水平捲動容器，避免寬表格在網頁右側被切掉
+       */
+      function wrapMarkdownTables(containerEl) {
+        const tables = Array.from(containerEl.querySelectorAll("table"));
+        tables.forEach((table) => {
+          if (table.parentElement && table.parentElement.classList.contains("table-scroll-wrap")) {
+            return;
+          }
+          const wrapper = document.createElement("div");
+          wrapper.className = "table-scroll-wrap";
+          table.parentNode.insertBefore(wrapper, table);
+          wrapper.appendChild(table);
+        });
+      }
+
       function displayMarkdownResult(markdownText) {
         destroyPivotTrendChart();
-        appState.currentMarkdown = markdownText;
+        const cleanedMarkdown = sanitizeMarkdownMath(markdownText);
+        appState.currentMarkdown = cleanedMarkdown;
 
         const htmlContent =
           typeof marked !== "undefined"
-            ? marked.parse(markdownText)
-            : `<pre>${escapeHtml(markdownText)}</pre>`;
+            ? marked.parse(cleanedMarkdown)
+            : `<pre>${escapeHtml(cleanedMarkdown)}</pre>`;
 
         const outputEl = document.getElementById("markdown-output");
         outputEl.innerHTML = htmlContent;
-        document.getElementById("raw-markdown-output").value = markdownText;
+        wrapMarkdownTables(outputEl);
+        document.getElementById("raw-markdown-output").value = cleanedMarkdown;
 
         document.getElementById("loading-state").classList.add("hidden");
         document.getElementById("empty-state").classList.add("hidden");
@@ -4088,12 +4161,13 @@
         `;
 
         if (domExtracted && domExtracted.tableEl) {
-          domExtracted.tableEl.insertAdjacentElement("afterend", card);
+          const tableAnchor =
+            domExtracted.tableEl.closest(".table-scroll-wrap") ||
+            domExtracted.tableEl;
+          tableAnchor.insertAdjacentElement("afterend", card);
         } else {
           const headings = Array.from(outputEl.querySelectorAll("h2"));
-          const sec2 = headings.find((h) =>
-            /二、|趨勢|生化檢驗/.test(h.textContent),
-          );
+          const sec2 = headings.find((h) => /二、|趨勢|生化檢驗/.test(h.textContent));
           const sec3 = headings.find((h) => /三、/.test(h.textContent));
           if (sec3) {
             sec3.insertAdjacentElement("beforebegin", card);
@@ -5113,6 +5187,14 @@
         showToast(`已開始下載「${filename}」`, "success");
       }
 
+      window.addEventListener("beforeprint", () => {
+        if (pivotChartState.instance) {
+          try {
+            pivotChartState.instance.resize();
+          } catch (e) {}
+        }
+      });
+
       function printReport() {
         if (!appState.currentMarkdown) {
           showToast("目前沒有可列印的分析報告。", "warning");
@@ -5123,8 +5205,13 @@
           setOutputViewMode("preview");
         }
         setTimeout(() => {
+          if (pivotChartState.instance) {
+            try {
+              pivotChartState.instance.resize();
+            } catch (e) {}
+          }
           window.print();
-        }, 120);
+        }, 160);
       }
 
       /* =========================================================
