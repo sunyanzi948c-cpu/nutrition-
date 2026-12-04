@@ -3405,7 +3405,7 @@
           titleEl.textContent = "AI 雲端伺服器目前尖峰壅塞";
           titleEl.className = "text-lg font-bold text-orange-700 mb-2";
           descEl.textContent =
-            "Google Gemini 模型伺服器暫時滿載（HTTP 503），這不是系統故障，也不會扣除今日額度。建議您稍候 10～30 秒後，直接點擊下方「重新嘗試分析」。";
+            "Google Gemini 模型伺服器暫時滿載（HTTP 503），這不是系統故障，不會產生扣款或消耗預付餘額。建議您稍候 10～30 秒後，直接點擊下方「重新嘗試分析」。";
           detailBox.className =
             "hidden w-full max-w-md text-left bg-orange-50/60 border border-orange-200 rounded-xl p-3.5 mb-5 text-xs text-orange-900/90 leading-relaxed break-words";
           if (retryBtn) {
@@ -3521,12 +3521,53 @@
       }
 
       /**
+       * 自動修補 AI 偶爾漏寫分隔列（| --- |）或表前空行的 Markdown 表格，確保穩定渲染為 HTML 表格
+       */
+      function repairMarkdownTables(md) {
+        const lines = String(md || "").split(/\r?\n/);
+        const out = [];
+        const isPipeRow = (s) => /^\s*\|.*\|\s*$/.test(s);
+        const isSepRow = (s) => /^\s*\|[\s:\-|]+\|\s*$/.test(s);
+
+        let i = 0;
+        while (i < lines.length) {
+          if (
+            isPipeRow(lines[i]) &&
+            i + 1 < lines.length &&
+            isPipeRow(lines[i + 1])
+          ) {
+            if (out.length > 0 && out[out.length - 1].trim() !== "") {
+              out.push("");
+            }
+            const header = lines[i].trim();
+            out.push(header);
+            if (!isSepRow(lines[i + 1])) {
+              const cols = header.replace(/^\||\|$/g, "").split("|").length;
+              out.push("| " + Array(cols).fill("---").join(" | ") + " |");
+            }
+            i++;
+            while (i < lines.length && isPipeRow(lines[i])) {
+              out.push(lines[i].trim());
+              i++;
+            }
+            continue;
+          }
+          out.push(lines[i]);
+          i++;
+        }
+        return out.join("\n");
+      }
+
+      /**
        * 將所有 Markdown 表格包進水平捲動容器，避免寬表格在網頁右側被切掉
        */
       function wrapMarkdownTables(containerEl) {
         const tables = Array.from(containerEl.querySelectorAll("table"));
         tables.forEach((table) => {
-          if (table.parentElement && table.parentElement.classList.contains("table-scroll-wrap")) {
+          if (
+            table.parentElement &&
+            table.parentElement.classList.contains("table-scroll-wrap")
+          ) {
             return;
           }
           const wrapper = document.createElement("div");
@@ -3538,7 +3579,9 @@
 
       function displayMarkdownResult(markdownText) {
         destroyPivotTrendChart();
-        const cleanedMarkdown = sanitizeMarkdownMath(markdownText);
+        const cleanedMarkdown = repairMarkdownTables(
+          sanitizeMarkdownMath(markdownText),
+        );
         appState.currentMarkdown = cleanedMarkdown;
 
         const htmlContent =
@@ -4167,7 +4210,9 @@
           tableAnchor.insertAdjacentElement("afterend", card);
         } else {
           const headings = Array.from(outputEl.querySelectorAll("h2"));
-          const sec2 = headings.find((h) => /二、|趨勢|生化檢驗/.test(h.textContent));
+          const sec2 = headings.find((h) =>
+            /二、|趨勢|生化檢驗/.test(h.textContent),
+          );
           const sec3 = headings.find((h) => /三、/.test(h.textContent));
           if (sec3) {
             sec3.insertAdjacentElement("beforebegin", card);
